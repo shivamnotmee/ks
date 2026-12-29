@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KS</string>
+    <string name="cleaner_title">KS Speed &amp; Cleaner</string>
+    <string name="pdf_studio_title">KS PDF Studio</string>
+    <string name="setup_title">KS Vivo 1820 Setup</string>
+    <string name="keyboard_label">KS iOS Keyboard</string>
+    <string name="accessibility_service_label">KS iOS Gestures &amp; Cache Cleaner</string>
+    <string name="accessibility_service_description">Provides smooth iOS-style bottom pill &amp; edge-back gestures, top Control Center shade, and optional 1-tap assisted app cache clearing on Android 8.1+.</string>
+    <string name="search_apps_hint">Search apps, cleaner, PDFs…</string>
+    <string name="app_library_title">App Library</string>
+</resources>

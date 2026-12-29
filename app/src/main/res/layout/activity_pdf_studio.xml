@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0B0F"
+    android:orientation="vertical">
+
+    <!-- Top iOS Glass Toolbar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/glass_card_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:id="@+id/btnPdfBack"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/glass_pill_bg"
+            android:gravity="center"
+            android:text="‹"
+            android:textColor="@color/ios_blue"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvPdfTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="KS PDF Studio"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnPdfOpen"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/glass_pill_bg"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="Open"
+            android:textColor="@color/ios_blue"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnPdfNew"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/glass_pill_bg"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="New"
+            android:textColor="@color/ios_green"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnPdfSave"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:background="@drawable/glass_pill_bg"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="Save"
+            android:textColor="@color/ios_orange"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- PDF Page Canvas -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <com.shivamnotmee.ks.pdf.PdfPageCanvasView
+            android:id="@+id/pdfCanvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <LinearLayout
+            android:id="@+id/pdfEmptyState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_margin="28dp"
+            android:background="@drawable/glass_card_bg"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="24dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="KS PDF Reader &amp; Editor"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:text="Zero external bloat · Cache-free · Pinch-to-zoom, Night mode, Ink, Highlighter, Text Notes, Rotate &amp; Export."
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnPickPdfBig"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/glass_pill_bg"
+                android:text="Open PDF File"
+                android:textAllCaps="false"
+                android:textColor="@color/ios_blue"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Editor Tools + Page Navigation Bar -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/glass_card_bg"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
+
+            <TextView
+                android:id="@+id/btnPrevPage"
+                android:layout_width="36dp"
+                android:layout_height="34dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:text="◀"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvPageCounter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="10dp"
+                android:text="0 / 0"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnNextPage"
+                android:layout_width="36dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:text="▶"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/toolView"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="View"
+                android:textColor="@color/ios_blue"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/toolPen"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Pen"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/toolHighlight"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Highlight"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/toolText"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="+Text"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/toolRotate"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Rotate 90°"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/toolFilter"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Mode"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/toolUndo"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Undo"
+                android:textColor="@color/ios_orange"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/toolDeletePage"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Del Page"
+                android:textColor="@color/ios_red"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+</LinearLayout>

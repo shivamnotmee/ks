@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ios_blue">#0A84FF</color>
+    <color name="ios_green">#30D158</color>
+    <color name="ios_orange">#FF9F0A</color>
+    <color name="ios_red">#FF453A</color>
+    <color name="ios_purple">#BF5AF2</color>
+    <color name="ios_teal">#64D2FF</color>
+
+    <color name="glass_dark_bg">#D9141416</color>
+    <color name="glass_card_bg">#B8242428</color>
+    <color name="glass_pill_bg">#A6323238</color>
+    <color name="glass_stroke">#38FFFFFF</color>
+    <color name="text_primary">#FFFFFFFF</color>
+    <color name="text_secondary">#B3EBEBF5</color>
+    <color name="text_tertiary">#66EBEBF5</color>
+</resources>
