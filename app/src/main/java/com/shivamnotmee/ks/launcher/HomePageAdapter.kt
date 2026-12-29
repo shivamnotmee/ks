@@ -12,12 +12,16 @@ import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.shivamnotmee.ks.R
+import com.shivamnotmee.ks.core.KsTheme
+import com.shivamnotmee.ks.core.KsThemeMode
+import com.shivamnotmee.ks.core.ThemePalette
 import com.shivamnotmee.ks.ui.LiquidGlassHelper
 
 class AppGridAdapter(
     private val context: Context,
     private val items: List<LauncherAppEntry>,
     private val iconSizePx: Int,
+    private val palette: ThemePalette = KsTheme.paletteFor(KsThemeMode.BLACK),
     private val onAppClick: (LauncherAppEntry) -> Unit
 ) : RecyclerView.Adapter<AppGridAdapter.VH>() {
 
@@ -34,6 +38,12 @@ class AppGridAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val entry = items[position]
         holder.label.text = entry.label
+        holder.label.setTextColor(palette.textPrimary)
+        if (palette.isLight) {
+            holder.label.setShadowLayer(1.5f, 0f, 1f, 0x40FFFFFF)
+        } else {
+            holder.label.setShadowLayer(2f, 0f, 1f, 0x80000000.toInt())
+        }
         holder.icon.setImageBitmap(LauncherAppRepository.getSquircleIcon(context, entry, iconSizePx))
         holder.itemView.setOnClickListener { onAppClick(entry) }
         holder.itemView.setOnTouchListener { v, event ->
@@ -53,6 +63,7 @@ class HomePagerAdapter(
     private val pages: List<List<LauncherAppEntry>>,
     private val allApps: List<LauncherAppEntry>,
     private val iconSizePx: Int,
+    private var palette: ThemePalette = KsTheme.paletteFor(KsThemeMode.BLACK),
     private val onAppClick: (LauncherAppEntry) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -63,6 +74,12 @@ class HomePagerAdapter(
 
     class GridVH(val recycler: RecyclerView) : RecyclerView.ViewHolder(recycler)
     class LibraryVH(val scroll: ScrollView, val container: LinearLayout) : RecyclerView.ViewHolder(scroll)
+
+    fun updatePalette(newPalette: ThemePalette) {
+        if (palette == newPalette) return
+        palette = newPalette
+        notifyDataSetChanged()
+    }
 
     override fun getItemCount(): Int = pages.size + 1
 
@@ -100,12 +117,12 @@ class HomePagerAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         if (holder is GridVH) {
-            holder.recycler.adapter = AppGridAdapter(context, pages[position], iconSizePx, onAppClick)
+            holder.recycler.adapter = AppGridAdapter(context, pages[position], iconSizePx, palette, onAppClick)
         } else if (holder is LibraryVH) {
             holder.container.removeAllViews()
             val title = TextView(context).apply {
                 text = "App Library"
-                setTextColor(0xFFFFFFFF.toInt())
+                setTextColor(palette.textPrimary)
                 textSize = 20f
                 setPadding(8, 0, 8, 18)
                 paint.isFakeBoldText = true
@@ -116,7 +133,7 @@ class HomePagerAdapter(
             for ((cat, apps) in grouped) {
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setBackgroundResource(R.drawable.glass_card_bg)
+                    KsTheme.styleGlassCard(this, palette)
                     setPadding(20, 16, 20, 16)
                     val lp = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -127,7 +144,7 @@ class HomePagerAdapter(
                 }
                 val catTv = TextView(context).apply {
                     text = "$cat (${apps.size})"
-                    setTextColor(0xFFEBEBF5.toInt())
+                    setTextColor(palette.textSecondary)
                     textSize = 13f
                     paint.isFakeBoldText = true
                     setPadding(8, 0, 8, 10)
@@ -135,7 +152,7 @@ class HomePagerAdapter(
                 val grid = RecyclerView(context).apply {
                     layoutManager = GridLayoutManager(context, 4)
                     isNestedScrollingEnabled = false
-                    adapter = AppGridAdapter(context, apps, iconSizePx, onAppClick)
+                    adapter = AppGridAdapter(context, apps, iconSizePx, palette, onAppClick)
                 }
                 card.addView(catTv)
                 card.addView(grid)

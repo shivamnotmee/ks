@@ -12,15 +12,17 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.shivamnotmee.ks.R
 import com.shivamnotmee.ks.core.FormatUtils
 import com.shivamnotmee.ks.core.KsApplication
 import com.shivamnotmee.ks.core.KsPrefs
 import com.shivamnotmee.ks.databinding.ActivityCleanerBinding
 import com.shivamnotmee.ks.gestures.KsGestureAccessibilityService
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 
 class CleanerActivity : AppCompatActivity() {
 
@@ -28,6 +30,9 @@ class CleanerActivity : AppCompatActivity() {
     private lateinit var prefs: KsPrefs
     private var currentGroups: List<JunkGroup> = emptyList()
     private var cachedApps: List<AppCacheEntry> = emptyList()
+    private val bgExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var isBusy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,9 +40,16 @@ class CleanerActivity : AppCompatActivity() {
         setContentView(binding.root)
         prefs = KsPrefs(this)
 
-        binding.btnBackCleaner.setOnClickListener { finish() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                finish()
+            }
+        })
+
+        binding.btnBackCleaner.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         binding.btnScanJunk.setOnClickListener { ensureStorageAndScan() }
         binding.btnCleanNow.setOnClickListener { cleanSelected() }
+        binding.btnMemoryRelief.setOnClickListener { runMemoryRelief() }
         binding.btnGrantUsageOrAutoClean.setOnClickListener { onUsageOrAutoCleanClicked() }
 
         refreshDeviceHealth()
@@ -45,12 +57,51 @@ class CleanerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyTheme()
         refreshDeviceHealth()
         refreshAppCaches()
     }
 
+    private fun applyTheme() {
+        val palette = com.shivamnotmee.ks.core.KsTheme.getPalette(this)
+        com.shivamnotmee.ks.core.KsTheme.applyWindowChrome(this, palette, solidBackground = true)
+        binding.root.setBackgroundColor(palette.backgroundColor)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnBackCleaner, palette)
+        binding.btnBackCleaner.setTextColor(palette.accentColor)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.tvSelfCacheBadge, palette)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnScanJunk, palette)
+        binding.btnScanJunk.setTextColor(palette.accentColor)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnCleanNow, palette)
+        binding.btnCleanNow.setTextColor(palette.positiveColor)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnMemoryRelief, palette)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnGrantUsageOrAutoClean, palette)
+        binding.tvStorageSummary.setTextColor(palette.textPrimary)
+        binding.tvRamSummary.setTextColor(palette.textPrimary)
+        binding.tvLifetimeCleaned.setTextColor(palette.textSecondary)
+        binding.tvScanStatus.setTextColor(palette.textSecondary)
+        binding.tvAppCacheSummary.setTextColor(palette.textSecondary)
+    }
+
+    override fun onDestroy() {
+        bgExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     private fun refreshDeviceHealth() {
-        val h = AppCacheInspector.getDeviceHealth(this)
+        val appCtx = applicationContext
+        val ksApp = application as KsApplication
+        bgExecutor.execute {
+            val ownFreed = ksApp.purgeOwnDiskCache()
+            val h = AppCacheInspector.getDeviceHealth(appCtx)
+            val totalCleaned = prefs.totalBytesCleaned
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                applyDeviceHealthUi(h, ownFreed, totalCleaned)
+            }
+        }
+    }
+
+    private fun applyDeviceHealthUi(h: DeviceHealthSnapshot, ownFreed: Long, totalCleaned: Long) {
         val usedStorage = (h.totalStorageBytes - h.freeStorageBytes).coerceAtLeast(0L)
         val storagePct = if (h.totalStorageBytes > 0L) ((usedStorage * 100L) / h.totalStorageBytes).toInt() else 0
         binding.tvStorageSummary.text =
@@ -64,9 +115,9 @@ class CleanerActivity : AppCompatActivity() {
         binding.pbRam.progress = ramPct
 
         binding.tvLifetimeCleaned.text =
-            "Total freed with KS: ${FormatUtils.formatBytes(prefs.totalBytesCleaned)}"
-        val ownFreed = (application as KsApplication).purgeOwnDiskCache()
-        binding.tvSelfCacheBadge.text = if (ownFreed == 0L) "KS Cache: 0 B" else "Purged ${FormatUtils.formatBytes(ownFreed)}"
+            "Total freed with KS: ${FormatUtils.formatBytes(totalCleaned)}"
+        binding.tvSelfCacheBadge.text =
+            if (ownFreed == 0L) "KS Cache: 0 B" else "Purged ${FormatUtils.formatBytes(ownFreed)}"
     }
 
     private fun hasStoragePermission(): Boolean {
@@ -101,13 +152,24 @@ class CleanerActivity : AppCompatActivity() {
             return
         }
 
+        if (isBusy) return
+        isBusy = true
         binding.tvScanStatus.text = "Scanning temporary files safely…"
         binding.btnScanJunk.isEnabled = false
-        thread {
-            val ownFreed = (application as KsApplication).purgeOwnDiskCache()
+        binding.btnCleanNow.isEnabled = false
+        val ksApp = application as KsApplication
+        val appCtx = applicationContext
+
+        bgExecutor.execute {
+            val ownFreed = ksApp.purgeOwnDiskCache()
             val report = TempFileScanner.scanSharedStorage(ownFreed)
+            val health = AppCacheInspector.getDeviceHealth(appCtx)
+            val totalCleaned = prefs.totalBytesCleaned
             runOnUiThread {
+                isBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 binding.btnScanJunk.isEnabled = true
+                binding.btnCleanNow.isEnabled = true
                 currentGroups = report.groups
                 renderJunkGroups()
                 val totalJunk = report.groups.sumOf { it.totalBytes }
@@ -117,7 +179,7 @@ class CleanerActivity : AppCompatActivity() {
                 } else {
                     "Found $totalCount temporary items (${FormatUtils.formatBytes(totalJunk)}) across ${report.totalScannedFiles} scanned entries."
                 }
-                refreshDeviceHealth()
+                applyDeviceHealthUi(health, ownFreed, totalCleaned)
             }
         }
     }
@@ -130,11 +192,12 @@ class CleanerActivity : AppCompatActivity() {
     }
 
     private fun renderJunkGroups() {
+        val palette = com.shivamnotmee.ks.core.KsTheme.getPalette(this)
         binding.junkContainer.removeAllViews()
         for (group in currentGroups) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setBackgroundResource(com.shivamnotmee.ks.R.drawable.glass_card_bg)
+                com.shivamnotmee.ks.core.KsTheme.styleGlassCard(this, palette, 20f)
                 setPadding(28, 22, 28, 22)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -143,10 +206,15 @@ class CleanerActivity : AppCompatActivity() {
                 lp.bottomMargin = 14
                 layoutParams = lp
             }
+            val sizeLabel = if (group.category == com.shivamnotmee.ks.core.JunkCategory.EMPTY_FOLDERS) {
+                "${group.files.size} empty folders"
+            } else {
+                "${group.files.size} items · ${FormatUtils.formatBytes(group.totalBytes)}"
+            }
             val cb = CheckBox(this).apply {
                 isChecked = group.selected
-                text = "${group.category.label}\n${group.files.size} items · ${FormatUtils.formatBytes(group.totalBytes)}"
-                setTextColor(0xFFFFFFFF.toInt())
+                text = "${group.category.label}\n$sizeLabel"
+                setTextColor(palette.textPrimary)
                 textSize = 13f
                 setOnCheckedChangeListener { _, checked -> group.selected = checked }
             }
@@ -156,55 +224,131 @@ class CleanerActivity : AppCompatActivity() {
     }
 
     private fun cleanSelected() {
-        val ownFreed = (application as KsApplication).purgeOwnDiskCache()
-        if (currentGroups.isEmpty()) {
-            prefs.totalBytesCleaned += ownFreed
-            refreshDeviceHealth()
-            Toast.makeText(this, "KS internal cache purged (${FormatUtils.formatBytes(ownFreed)}).", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (isBusy) return
+        val groupsSnapshot = currentGroups
+        val ksApp = application as KsApplication
+        val appCtx = applicationContext
+
+        isBusy = true
         binding.btnCleanNow.isEnabled = false
-        thread {
-            val (count, bytes) = TempFileScanner.deleteSelectedGroups(currentGroups)
+        binding.btnScanJunk.isEnabled = false
+
+        bgExecutor.execute {
+            val ownFreed = ksApp.purgeOwnDiskCache()
+            if (groupsSnapshot.isEmpty()) {
+                if (ownFreed > 0L) {
+                    prefs.totalBytesCleaned += ownFreed
+                }
+                val health = AppCacheInspector.getDeviceHealth(appCtx)
+                val totalCleaned = prefs.totalBytesCleaned
+                runOnUiThread {
+                    isBusy = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    binding.btnCleanNow.isEnabled = true
+                    binding.btnScanJunk.isEnabled = true
+                    applyDeviceHealthUi(health, ownFreed, totalCleaned)
+                    Toast.makeText(
+                        this,
+                        "KS internal cache purged (${FormatUtils.formatBytes(ownFreed)}).",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                return@execute
+            }
+
+            val (count, bytes) = TempFileScanner.deleteSelectedGroups(groupsSnapshot)
             val totalFreed = bytes + ownFreed
             prefs.totalBytesCleaned += totalFreed
             prefs.lastCleanTimestamp = System.currentTimeMillis()
-            System.gc()
+            ksApp.trimMemoryRelief()
+            val health = AppCacheInspector.getDeviceHealth(appCtx)
+            val totalCleaned = prefs.totalBytesCleaned
+
             runOnUiThread {
+                isBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 binding.btnCleanNow.isEnabled = true
+                binding.btnScanJunk.isEnabled = true
                 currentGroups = emptyList()
                 binding.junkContainer.removeAllViews()
                 binding.tvScanStatus.text =
                     "Cleaned $count items and freed ${FormatUtils.formatBytes(totalFreed)}!"
-                refreshDeviceHealth()
+                applyDeviceHealthUi(health, ownFreed, totalCleaned)
+            }
+        }
+    }
+
+    private fun runMemoryRelief() {
+        if (isBusy) return
+        isBusy = true
+        binding.btnMemoryRelief.isEnabled = false
+        val ksApp = application as KsApplication
+        val appCtx = applicationContext
+
+        bgExecutor.execute {
+            val before = AppCacheInspector.getDeviceHealth(appCtx)
+            val diskFreed = ksApp.trimMemoryRelief()
+            if (diskFreed > 0L) {
+                prefs.totalBytesCleaned += diskFreed
+            }
+            val after = AppCacheInspector.getDeviceHealth(appCtx)
+            val totalCleaned = prefs.totalBytesCleaned
+            val ramDelta = (after.availableRamBytes - before.availableRamBytes).coerceAtLeast(0L)
+
+            runOnUiThread {
+                isBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                binding.btnMemoryRelief.isEnabled = true
+                applyDeviceHealthUi(after, diskFreed, totalCleaned)
+                val msg = if (ramDelta > 0L) {
+                    "Memory Relief: +${FormatUtils.formatBytes(ramDelta)} RAM free · KS Cache 0 B"
+                } else {
+                    "Memory Relief complete · KS Cache 0 B · ${FormatUtils.formatBytes(after.availableRamBytes)} RAM free"
+                }
+                binding.tvScanStatus.text = msg
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     private fun refreshAppCaches() {
-        val hasUsage = AppCacheInspector.hasUsageStatsPermission(this)
-        if (!hasUsage) {
-            binding.btnGrantUsageOrAutoClean.text = "Grant Usage Access"
-            binding.appCacheContainer.removeAllViews()
-            return
-        }
-        binding.btnGrantUsageOrAutoClean.text =
-            if (KsGestureAccessibilityService.isRunning()) "Auto-Clear Top Caches" else "Enable Accessibility"
+        val appCtx = applicationContext
+        bgExecutor.execute {
+            val hasUsage = AppCacheInspector.hasUsageStatsPermission(appCtx)
+            if (!hasUsage) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    binding.btnGrantUsageOrAutoClean.text = "Grant Usage Access"
+                    binding.tvAppCacheSummary.text =
+                        "Grant Usage Access to inspect per-app cache sizes and run 1-tap Auto-Clear."
+                    binding.appCacheContainer.removeAllViews()
+                }
+                return@execute
+            }
 
-        thread {
-            val list = AppCacheInspector.queryTopCachedApps(this, limit = 15)
+            val list = AppCacheInspector.queryTopCachedApps(appCtx, limit = 15)
+            val accRunning = KsGestureAccessibilityService.isRunning()
+            val totalAppCache = list.sumOf { it.cacheBytes }
+
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                binding.btnGrantUsageOrAutoClean.text =
+                    if (accRunning) "Auto-Clear Top Caches" else "Enable Accessibility"
                 cachedApps = list
                 binding.appCacheContainer.removeAllViews()
+                val palette = com.shivamnotmee.ks.core.KsTheme.getPalette(this)
                 if (list.isEmpty()) {
+                    binding.tvAppCacheSummary.text = "No large app caches (>64 KB) found."
                     val tv = TextView(this).apply {
-                        text = "No large app caches (>64 KB) found."
-                        setTextColor(0xB3EBEBF5.toInt())
+                        text = "All inspected apps look clean."
+                        setTextColor(palette.textSecondary)
                         textSize = 13f
                     }
                     binding.appCacheContainer.addView(tv)
                     return@runOnUiThread
                 }
+                binding.tvAppCacheSummary.text =
+                    "Top ${list.size} cached apps (${FormatUtils.formatBytes(totalAppCache)}) · Tap an app or Auto-Clear."
                 for (entry in list) {
                     val row = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -213,13 +357,13 @@ class CleanerActivity : AppCompatActivity() {
                     }
                     val tvName = TextView(this).apply {
                         text = entry.label
-                        setTextColor(0xFFFFFFFF.toInt())
+                        setTextColor(palette.textPrimary)
                         textSize = 14f
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     }
                     val tvSize = TextView(this).apply {
                         text = "${FormatUtils.formatBytes(entry.cacheBytes)}  ›"
-                        setTextColor(0xFF0A84FF.toInt())
+                        setTextColor(palette.accentColor)
                         textSize = 13f
                     }
                     row.addView(tvName)
@@ -250,7 +394,10 @@ class CleanerActivity : AppCompatActivity() {
     }
 
     private fun openAppSettings(pkg: String) {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
-        startActivity(intent)
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 }

@@ -66,13 +66,7 @@ object KeyboardLayoutEngine {
         listOf("ABC", "123", "SPACE", "IME", "RETURN")
     )
 
-    fun buildRows(layer: KeyboardLayer, uppercase: Boolean): List<List<KeySpec>> {
-        val raw = when (layer) {
-            KeyboardLayer.ALPHA -> alphaRows
-            KeyboardLayer.NUMBERS -> numberRows
-            KeyboardLayer.SYMBOLS -> symbolRows
-            KeyboardLayer.EMOJI -> emojiRows
-        }
+    private fun mapRows(raw: List<List<String>>, layer: KeyboardLayer, uppercase: Boolean): List<List<KeySpec>> {
         return raw.map { row ->
             row.map { token ->
                 when (token) {
@@ -94,6 +88,21 @@ object KeyboardLayoutEngine {
         }
     }
 
+    private val cachedAlphaLower = mapRows(alphaRows, KeyboardLayer.ALPHA, false)
+    private val cachedAlphaUpper = mapRows(alphaRows, KeyboardLayer.ALPHA, true)
+    private val cachedNumbers = mapRows(numberRows, KeyboardLayer.NUMBERS, false)
+    private val cachedSymbols = mapRows(symbolRows, KeyboardLayer.SYMBOLS, false)
+    private val cachedEmoji = mapRows(emojiRows, KeyboardLayer.EMOJI, false)
+
+    fun buildRows(layer: KeyboardLayer, uppercase: Boolean): List<List<KeySpec>> {
+        return when (layer) {
+            KeyboardLayer.ALPHA -> if (uppercase) cachedAlphaUpper else cachedAlphaLower
+            KeyboardLayer.NUMBERS -> cachedNumbers
+            KeyboardLayer.SYMBOLS -> cachedSymbols
+            KeyboardLayer.EMOJI -> cachedEmoji
+        }
+    }
+
     fun layoutKeys(
         layer: KeyboardLayer,
         uppercase: Boolean,
@@ -107,14 +116,19 @@ object KeyboardLayoutEngine {
         val rowCount = rows.size
         val rowHeight = (heightPx - gapPx * (rowCount + 1)) / rowCount
 
-        for ((rIdx, row) in rows.withIndex()) {
-            val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
+        for (rIdx in 0 until rowCount) {
+            val row = rows[rIdx]
+            var totalWeight = 0f
+            for (i in 0 until row.size) {
+                totalWeight += row[i].weight
+            }
             val rowPad = if (layer == KeyboardLayer.ALPHA && rIdx == 1) sidePadPx * 2.5f else sidePadPx
             val usableW = (widthPx - rowPad * 2f - gapPx * (row.size - 1)).coerceAtLeast(10f)
             val top = gapPx + rIdx * (rowHeight + gapPx)
             val bottom = top + rowHeight
             var x = rowPad
-            for (spec in row) {
+            for (i in 0 until row.size) {
+                val spec = row[i]
                 val kw = usableW * (spec.weight / totalWeight)
                 result.add(KeyRect(spec, x, top, x + kw, bottom))
                 x += kw + gapPx
@@ -124,7 +138,8 @@ object KeyboardLayoutEngine {
     }
 
     fun hitTest(keys: List<KeyRect>, x: Float, y: Float): KeyRect? {
-        for (k in keys) {
+        for (i in 0 until keys.size) {
+            val k = keys[i]
             if (x >= k.left && x <= k.right && y >= k.top && y <= k.bottom) {
                 return k
             }

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/setupRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0B0F"
@@ -31,6 +32,7 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvSetupTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
@@ -39,10 +41,23 @@
                 android:textColor="@color/text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnOpenThemeStudio"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Themes"
+                android:textColor="@color/ios_blue"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Permissions Checklist Card -->
         <LinearLayout
+            android:id="@+id/cardPermissions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/glass_card_bg"
@@ -50,6 +65,7 @@
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/tvPermissionsTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Required Permissions"
@@ -110,6 +126,7 @@
 
         <!-- Custom Keyboard Setup Card -->
         <LinearLayout
+            android:id="@+id/cardKeyboard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
@@ -118,6 +135,7 @@
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/tvKeyboardTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="KS iOS Custom Keyboard"
@@ -173,6 +191,7 @@
 
         <!-- Gesture Toggles -->
         <LinearLayout
+            android:id="@+id/cardGestures"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
@@ -181,6 +200,7 @@
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/tvGesturesTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="iOS Gestures &amp; Top Slider"
@@ -215,6 +235,7 @@
 
         <!-- Vivo 1820 Bottom Slider & Background Tip -->
         <LinearLayout
+            android:id="@+id/cardTips"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
@@ -223,6 +244,7 @@
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/tvTipsTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Vivo 1820 Tips (Android 8.1)"
@@ -231,6 +253,7 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvTipsBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"

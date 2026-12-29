@@ -1,0 +1,505 @@
+package com.shivamnotmee.ks.theme
+
+import android.graphics.Bitmap
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import com.shivamnotmee.ks.core.KsApplication
+import com.shivamnotmee.ks.core.KsTheme
+import com.shivamnotmee.ks.core.KsThemeMode
+import com.shivamnotmee.ks.core.ThemePalette
+import com.shivamnotmee.ks.databinding.ActivityThemeWallpaperBinding
+import com.shivamnotmee.ks.ui.LiquidGlassHelper
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+class ThemeWallpaperActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityThemeWallpaperBinding
+
+    private var selectedMode: KsThemeMode = KsThemeMode.BLACK
+    private var selectedPreset: WallpaperPreset = WallpaperPreset.BLACK_AURORA
+    private var useCustomPhoto: Boolean = false
+    private var blurEnabled: Boolean = false
+
+    private var currentPreviewBitmap: Bitmap? = null
+    private val previewGeneration = AtomicInteger(0)
+
+    private val presetCards = LinkedHashMap<WallpaperPreset, FrameLayout>()
+    private val presetLabels = LinkedHashMap<WallpaperPreset, TextView>()
+    private val thumbnailBitmaps = ArrayList<Bitmap>()
+
+    private val pickPhotoLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri != null) {
+                onCustomPhotoPicked(uri)
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityThemeWallpaperBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        selectedMode = KsTheme.getThemeMode(this)
+        selectedPreset = WallpaperPreset.fromName(KsTheme.getWallpaperPresetName(this))
+        useCustomPhoto = KsTheme.isCustomWallpaperEnabled(this) && WallpaperEngine.hasCustomWallpaper(this)
+        blurEnabled = KsTheme.isWallpaperBlurEnabled(this)
+
+        setupRoundedPreviewFrame()
+        setupMiniPreviewIcons()
+        buildPresetGallery()
+        setupListeners()
+
+        applyThemeStudioChrome()
+        refreshSelectionStates()
+        refreshLivePreview()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        binding.ivPreviewWallpaper.setImageDrawable(null)
+        currentPreviewBitmap?.let {
+            if (!it.isRecycled) it.recycle()
+        }
+        currentPreviewBitmap = null
+        for (bmp in thumbnailBitmaps) {
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+        thumbnailBitmaps.clear()
+    }
+
+    private fun setupRoundedPreviewFrame() {
+        val radiusPx = 22f * resources.displayMetrics.density
+        binding.previewPhoneFrame.clipToOutline = true
+        binding.previewPhoneFrame.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+            }
+        }
+    }
+
+    private fun setupMiniPreviewIcons() {
+        val iconColors = intArrayOf(
+            0xFF30D158.toInt(),
+            0xFFFF453A.toInt(),
+            0xFFBF5AF2.toInt()
+        )
+        val iconViews = listOf(binding.previewIcon1, binding.previewIcon2, binding.previewIcon3)
+        val d = resources.displayMetrics.density
+        iconViews.forEachIndexed { idx, v ->
+            v.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 6f * d
+                setColor(iconColors[idx])
+            }
+        }
+
+        val dockColors = intArrayOf(
+            0xFF34C759.toInt(),
+            0xFF0A84FF.toInt(),
+            0xFF30D158.toInt(),
+            0xFFFF453A.toInt()
+        )
+        val dockViews = listOf(
+            binding.previewDockDot1,
+            binding.previewDockDot2,
+            binding.previewDockDot3,
+            binding.previewDockDot4
+        )
+        dockViews.forEachIndexed { idx, v ->
+            v.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 5f * d
+                setColor(dockColors[idx])
+            }
+        }
+    }
+
+    private fun setupListeners() {
+        binding.btnBackTheme.setOnClickListener { finish() }
+
+        binding.pillThemeBlack.setOnClickListener { onThemePillClicked(KsThemeMode.BLACK, it) }
+        binding.pillThemeWhite.setOnClickListener { onThemePillClicked(KsThemeMode.WHITE, it) }
+        binding.pillThemeCreamy.setOnClickListener { onThemePillClicked(KsThemeMode.CREAMY, it) }
+
+        binding.btnPickCustomPhoto.setOnClickListener {
+            pickPhotoLauncher.launch("image/*")
+        }
+
+        binding.btnClearCustomPhoto.setOnClickListener {
+            useCustomPhoto = false
+            selectedPreset = WallpaperPreset.defaultFor(selectedMode)
+            refreshSelectionStates()
+            refreshLivePreview()
+        }
+
+        binding.swSoftBlur.isChecked = blurEnabled
+        binding.swSoftBlur.setOnCheckedChangeListener { _, checked ->
+            blurEnabled = checked
+            refreshLivePreview()
+        }
+
+        binding.btnApplyLauncher.setOnClickListener {
+            persistSelection()
+            Toast.makeText(
+                this,
+                "Applied ${selectedMode.displayName} theme to KS Launcher",
+                Toast.LENGTH_SHORT
+            ).show()
+            finish()
+        }
+
+        binding.btnSetPhoneWallpaper.setOnClickListener {
+            applyPhoneSystemWallpaper()
+        }
+    }
+
+    private fun onThemePillClicked(mode: KsThemeMode, view: View) {
+        LiquidGlassHelper.springScale(view, 0.94f)
+        view.postDelayed({ LiquidGlassHelper.springScale(view, 1.0f) }, 110L)
+
+        selectedMode = mode
+        if (!useCustomPhoto && selectedPreset.themeMode != mode) {
+            selectedPreset = WallpaperPreset.defaultFor(mode)
+        }
+        applyThemeStudioChrome()
+        refreshSelectionStates()
+        refreshLivePreview()
+    }
+
+    private fun buildPresetGallery() {
+        val d = resources.displayMetrics.density
+        val cardRadius = 14f * d
+        val presets = WallpaperPreset.entries
+        binding.wallpaperRowsContainer.removeAllViews()
+        presetCards.clear()
+        presetLabels.clear()
+
+        // 2 rows of 3 cards
+        for (rowIdx in 0 until 2) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (rowIdx > 0) topMargin = (10 * d).toInt()
+                }
+            }
+
+            for (colIdx in 0 until 3) {
+                val index = rowIdx * 3 + colIdx
+                if (index >= presets.size) break
+                val preset = presets[index]
+
+                val container = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, (124 * d).toInt(), 1f).apply {
+                        if (colIdx > 0) marginStart = (6 * d).toInt()
+                        if (colIdx < 2) marginEnd = (6 * d).toInt()
+                    }
+                    clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) {
+                            outline.setRoundRect(0, 0, view.width, view.height, cardRadius)
+                        }
+                    }
+                }
+
+                val iv = ImageView(this).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                }
+                container.addView(iv)
+
+                val badgeColor = if (preset.themeMode == KsThemeMode.BLACK) 0xCC0E0E14.toInt() else 0xD9FFFFFF.toInt()
+                val textColor = if (preset.themeMode == KsThemeMode.BLACK) 0xFFFFFFFF.toInt() else 0xFF1A1A1E.toInt()
+                val label = TextView(this).apply {
+                    text = preset.title
+                    textSize = 10f
+                    paint.isFakeBoldText = true
+                    gravity = Gravity.CENTER
+                    setTextColor(textColor)
+                    setPadding((6 * d).toInt(), (4 * d).toInt(), (6 * d).toInt(), (4 * d).toInt())
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(badgeColor)
+                    }
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM
+                    )
+                }
+                container.addView(label)
+
+                val borderOverlay = View(this).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+                container.addView(borderOverlay)
+
+                container.setOnClickListener {
+                    LiquidGlassHelper.springScale(it, 0.94f)
+                    it.postDelayed({ LiquidGlassHelper.springScale(it, 1.0f) }, 110L)
+                    useCustomPhoto = false
+                    selectedPreset = preset
+                    selectedMode = preset.themeMode
+                    applyThemeStudioChrome()
+                    refreshSelectionStates()
+                    refreshLivePreview()
+                }
+
+                presetCards[preset] = container
+                presetLabels[preset] = label
+                row.addView(container)
+
+                // Render low-RAM thumbnail off UI thread
+                thread {
+                    val thumb = WallpaperEngine.renderPresetBitmap(preset, 140, 230)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            thumbnailBitmaps.add(thumb)
+                            iv.setImageBitmap(thumb)
+                        } else if (!thumb.isRecycled) {
+                            thumb.recycle()
+                        }
+                    }
+                }
+            }
+            binding.wallpaperRowsContainer.addView(row)
+        }
+    }
+
+    private fun onCustomPhotoPicked(uri: Uri) {
+        binding.btnPickCustomPhoto.isEnabled = false
+        binding.btnPickCustomPhoto.text = "Processing photo…"
+        thread {
+            val saved = WallpaperEngine.saveCustomPhotoFromUri(this, uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                binding.btnPickCustomPhoto.isEnabled = true
+                binding.btnPickCustomPhoto.text = "Pick Custom Photo"
+                if (saved) {
+                    useCustomPhoto = true
+                    refreshSelectionStates()
+                    refreshLivePreview()
+                    Toast.makeText(this, "Custom wallpaper ready", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Could not decode selected image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun refreshLivePreview() {
+        val gen = previewGeneration.incrementAndGet()
+        val presetSnapshot = selectedPreset
+        val customSnapshot = useCustomPhoto
+        val blurSnapshot = blurEnabled
+
+        thread {
+            val bmp = WallpaperEngine.loadActiveWallpaper(
+                context = this,
+                targetWidth = 300,
+                targetHeight = 460,
+                overridePreset = presetSnapshot,
+                overrideUseCustom = customSnapshot,
+                overrideBlur = blurSnapshot
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed || gen != previewGeneration.get()) {
+                    if (!bmp.isRecycled) bmp.recycle()
+                    return@runOnUiThread
+                }
+                val old = currentPreviewBitmap
+                currentPreviewBitmap = bmp
+                binding.ivPreviewWallpaper.setImageBitmap(bmp)
+                if (old != null && old !== bmp && !old.isRecycled) {
+                    old.recycle()
+                }
+            }
+        }
+    }
+
+    private fun applyThemeStudioChrome() {
+        val palette: ThemePalette = KsTheme.paletteFor(selectedMode)
+        KsTheme.applyWindowChrome(this, palette, solidBackground = true)
+
+        binding.themeStudioRoot.setBackgroundColor(palette.backgroundColor)
+        KsTheme.stylePill(binding.btnBackTheme, palette)
+        binding.btnBackTheme.setTextColor(palette.accentColor)
+        binding.tvStudioTitle.setTextColor(palette.textPrimary)
+        binding.tvStudioSubtitle.setTextColor(palette.textSecondary)
+
+        KsTheme.styleGlassCard(binding.cardPreviewWrapper, palette)
+        KsTheme.styleGlassCard(binding.cardThemeSelector, palette)
+        KsTheme.styleGlassCard(binding.cardWallpaperGallery, palette)
+
+        // Mini preview chrome
+        KsTheme.stylePill(binding.previewNotchPill, palette)
+        binding.tvPreviewPillText.setTextColor(palette.textPrimary)
+        KsTheme.styleGlassCard(binding.previewWidgetCard, palette, radiusDp = 12f)
+        binding.tvPreviewWidgetTime.setTextColor(palette.textPrimary)
+        binding.tvPreviewWidgetSub.setTextColor(palette.textSecondary)
+        binding.tvPreviewAppLabel.setTextColor(palette.textPrimary)
+        KsTheme.styleDock(binding.previewDock, palette, radiusDp = 14f)
+
+        binding.tvPreviewCaption.setTextColor(palette.textSecondary)
+        binding.tvPreviewCaption.text = "Live Preview · ${selectedMode.displayName} (${selectedMode.subtitle})"
+
+        binding.tvAppearanceHeader.setTextColor(palette.textPrimary)
+        binding.tvGalleryHeader.setTextColor(palette.textPrimary)
+        binding.tvActiveWallpaperBadge.setTextColor(palette.accentColor)
+
+        KsTheme.stylePill(binding.btnPickCustomPhoto, palette)
+        binding.btnPickCustomPhoto.setTextColor(palette.accentColor)
+
+        KsTheme.stylePill(binding.btnClearCustomPhoto, palette)
+        binding.btnClearCustomPhoto.setTextColor(palette.textSecondary)
+
+        binding.swSoftBlur.setTextColor(palette.textPrimary)
+        binding.tvBlurHint.setTextColor(palette.textSecondary)
+
+        KsTheme.stylePill(
+            binding.btnApplyLauncher,
+            palette,
+            fillColor = palette.accentColor,
+            strokeColor = palette.accentColor
+        )
+        binding.btnApplyLauncher.setTextColor(0xFFFFFFFF.toInt())
+
+        KsTheme.stylePill(binding.btnSetPhoneWallpaper, palette)
+        binding.btnSetPhoneWallpaper.setTextColor(palette.accentColor)
+
+        // Style the 3 swatches
+        styleThemeSwatch(binding.swatchBlack, 0xFF000000.toInt(), 0xFF3A3A44.toInt())
+        styleThemeSwatch(binding.swatchWhite, 0xFFFFFFFF.toInt(), 0x40000000)
+        styleThemeSwatch(binding.swatchCreamy, 0xFFF6EFE2.toInt(), 0x668B6F4E)
+
+        binding.tvLabelBlack.setTextColor(palette.textPrimary)
+        binding.tvSubBlack.setTextColor(palette.textSecondary)
+        binding.tvLabelWhite.setTextColor(palette.textPrimary)
+        binding.tvSubWhite.setTextColor(palette.textSecondary)
+        binding.tvLabelCreamy.setTextColor(palette.textPrimary)
+        binding.tvSubCreamy.setTextColor(palette.textSecondary)
+    }
+
+    private fun styleThemeSwatch(view: View, fillColor: Int, borderColor: Int) {
+        val d = resources.displayMetrics.density
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(fillColor)
+            setStroke((1.5f * d).toInt().coerceAtLeast(1), borderColor)
+        }
+    }
+
+    private fun refreshSelectionStates() {
+        val palette = KsTheme.paletteFor(selectedMode)
+        val pills = mapOf(
+            KsThemeMode.BLACK to binding.pillThemeBlack,
+            KsThemeMode.WHITE to binding.pillThemeWhite,
+            KsThemeMode.CREAMY to binding.pillThemeCreamy
+        )
+        for ((mode, view) in pills) {
+            val isSelected = mode == selectedMode
+            val fill = if (isSelected) palette.searchBarColor else palette.pillColor
+            val stroke = if (isSelected) palette.accentColor else palette.strokeColor
+            val strokeW = if (isSelected) 2f else 1f
+            KsTheme.styleChip(view, fill, stroke, radiusDp = 18f, strokeWidthDp = strokeW)
+        }
+
+        val d = resources.displayMetrics.density
+        for ((preset, card) in presetCards) {
+            val borderOverlay = card.getChildAt(2)
+            val isSelected = !useCustomPhoto && preset == selectedPreset
+            borderOverlay.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0x00000000)
+                cornerRadius = 14f * d
+                if (isSelected) {
+                    setStroke((2.5f * d).toInt().coerceAtLeast(2), palette.accentColor)
+                } else {
+                    setStroke((1f * d).toInt().coerceAtLeast(1), palette.strokeColor)
+                }
+            }
+        }
+
+        binding.btnClearCustomPhoto.visibility = if (useCustomPhoto) View.VISIBLE else View.GONE
+        binding.tvActiveWallpaperBadge.text = if (useCustomPhoto) {
+            if (blurEnabled) "Custom Photo · Blur" else "Custom Photo"
+        } else {
+            if (blurEnabled) "${selectedPreset.title} · Blur" else selectedPreset.title
+        }
+    }
+
+    private fun persistSelection() {
+        KsTheme.setThemeMode(this, selectedMode)
+        KsTheme.setWallpaperPresetName(this, selectedPreset.name)
+        KsTheme.setCustomWallpaperEnabled(this, useCustomPhoto)
+        KsTheme.setWallpaperBlurEnabled(this, blurEnabled)
+        KsTheme.setLauncherWallpaperEnabled(this, true)
+        KsTheme.bumpWallpaperVersion(this)
+        (application as? KsApplication)?.purgeOwnDiskCache()
+    }
+
+    private fun applyPhoneSystemWallpaper() {
+        persistSelection()
+        binding.btnSetPhoneWallpaper.isEnabled = false
+        binding.btnSetPhoneWallpaper.text = "Applying Phone Wallpaper…"
+
+        val presetSnapshot = selectedPreset
+        val customSnapshot = useCustomPhoto
+        val blurSnapshot = blurEnabled
+
+        thread {
+            val fullBitmap = WallpaperEngine.loadActiveWallpaper(
+                context = this,
+                targetWidth = WallpaperEngine.MAX_WIDTH,
+                targetHeight = WallpaperEngine.MAX_HEIGHT,
+                overridePreset = presetSnapshot,
+                overrideUseCustom = customSnapshot,
+                overrideBlur = blurSnapshot
+            )
+            val result = WallpaperEngine.applyToSystemWallpaper(this, fullBitmap)
+            if (!fullBitmap.isRecycled) {
+                fullBitmap.recycle()
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                binding.btnSetPhoneWallpaper.isEnabled = true
+                binding.btnSetPhoneWallpaper.text = "Set as Phone Wallpaper"
+                if (result.isSuccess) {
+                    Toast.makeText(
+                        this,
+                        "Phone & KS Launcher wallpaper updated!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val err = result.exceptionOrNull()?.localizedMessage ?: "Permission required"
+                    Toast.makeText(
+                        this,
+                        "System wallpaper failed ($err) — applied to KS Launcher",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+}

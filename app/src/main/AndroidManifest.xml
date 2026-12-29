@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <!-- Storage & Real Cache Diagnostics (Android 8.1 + Modern Android) -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -88,6 +89,13 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+
+        <!-- KS Themes (Black, White, Creamy) & Wallpaper Studio -->
+        <activity
+            android:name=".theme.ThemeWallpaperActivity"
+            android:exported="true"
+            android:label="KS Themes &amp; Wallpaper"
+            android:screenOrientation="portrait" />
 
         <!-- Vivo 1820 Setup & Health Checklist -->
         <activity

@@ -1,5 +1,6 @@
 package com.shivamnotmee.ks.pdf
 
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,14 +12,17 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.view.View
 import android.widget.EditText
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.shivamnotmee.ks.core.KsApplication
 import com.shivamnotmee.ks.databinding.ActivityPdfStudioBinding
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Inbuilt cache-free PDF Reader, Viewer & Editor using native Android PdfRenderer + PdfDocument.
@@ -28,19 +32,31 @@ class PdfStudioActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPdfStudioBinding
 
+    private val rendererLock = Any()
     private var fileDescriptor: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
-    private var blankPageCount: Int = 0
-    private var isBlankDoc: Boolean = false
 
     private val activePageOrder = mutableListOf<Int>() // maps logical index -> source page index (or -1 for blank)
     private val editStates = mutableMapOf<Int, PageEditState>()
     private var currentLogicalIndex = 0
     private var currentBitmap: Bitmap? = null
 
+    private val pdfExecutor = Executors.newSingleThreadExecutor()
+    private val renderGeneration = AtomicInteger(0)
+    private var isLowRamDevice = false
+
     private val openPdfLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) openPdfUri(uri)
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) {
+                }
+                openPdfUri(uri)
+            }
         }
 
     private val savePdfLauncher =
@@ -53,7 +69,18 @@ class PdfStudioActivity : AppCompatActivity() {
         binding = ActivityPdfStudioBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.btnPdfBack.setOnClickListener { finish() }
+        val am = getSystemService(ACTIVITY_SERVICE) as? ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+        isLowRamDevice = (am?.isLowRamDevice == true) || (memInfo.totalMem in 1L..2_600_000_000L)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                finish()
+            }
+        })
+
+        binding.btnPdfBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         binding.btnPdfOpen.setOnClickListener { openPdfLauncher.launch(arrayOf("application/pdf")) }
         binding.btnPickPdfBig.setOnClickListener { openPdfLauncher.launch(arrayOf("application/pdf")) }
         binding.btnPdfNew.setOnClickListener { createBlankDocument() }
@@ -101,6 +128,8 @@ class PdfStudioActivity : AppCompatActivity() {
             }
         }
 
+        binding.toolAddPage.setOnClickListener { insertBlankPage() }
+
         binding.toolDeletePage.setOnClickListener {
             if (activePageOrder.size <= 1) {
                 Toast.makeText(this, "Cannot delete the only remaining page.", Toast.LENGTH_SHORT).show()
@@ -129,16 +158,53 @@ class PdfStudioActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val incoming = intent.data
+        if (incoming != null && intent.action == Intent.ACTION_VIEW) {
+            openPdfUri(incoming)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyTheme()
+    }
+
+    private fun applyTheme() {
+        val palette = com.shivamnotmee.ks.core.KsTheme.getPalette(this)
+        com.shivamnotmee.ks.core.KsTheme.applyWindowChrome(this, palette, solidBackground = true)
+        binding.root.setBackgroundColor(palette.backgroundColor)
+        com.shivamnotmee.ks.core.KsTheme.styleGlassCard(binding.pdfEmptyState, palette, 24f)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnPdfBack, palette)
+        binding.btnPdfBack.setTextColor(palette.accentColor)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnPdfOpen, palette)
+        binding.btnPdfOpen.setTextColor(palette.accentColor)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnPdfNew, palette)
+        binding.btnPdfNew.setTextColor(palette.positiveColor)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnPdfSave, palette)
+        com.shivamnotmee.ks.core.KsTheme.stylePill(binding.btnPickPdfBig, palette)
+        binding.btnPickPdfBig.setTextColor(palette.accentColor)
+        binding.tvPdfTitle.setTextColor(palette.textPrimary)
+        binding.tvPageCounter.setTextColor(palette.textPrimary)
+        selectTool(binding.pdfCanvas.toolMode)
+    }
+
     override fun onDestroy() {
+        renderGeneration.incrementAndGet()
+        binding.pdfCanvas.bindPage(null, PageEditState())
+        pdfExecutor.shutdownNow()
         closeCurrentDocument()
-        (application as KsApplication).purgeOwnDiskCache()
+        (application as KsApplication).purgeOwnDiskCacheAsync()
         super.onDestroy()
     }
 
     private fun selectTool(mode: PdfToolMode) {
+        val palette = com.shivamnotmee.ks.core.KsTheme.getPalette(this)
         binding.pdfCanvas.toolMode = mode
-        val activeColor = 0xFF0A84FF.toInt()
-        val normalColor = 0xFFFFFFFF.toInt()
+        val activeColor = palette.accentColor
+        val normalColor = palette.textPrimary
         binding.toolView.setTextColor(if (mode == PdfToolMode.VIEW) activeColor else normalColor)
         binding.toolPen.setTextColor(if (mode == PdfToolMode.PEN) activeColor else normalColor)
         binding.toolHighlight.setTextColor(if (mode == PdfToolMode.HIGHLIGHTER) activeColor else normalColor)
@@ -147,8 +213,6 @@ class PdfStudioActivity : AppCompatActivity() {
 
     private fun createBlankDocument() {
         closeCurrentDocument()
-        isBlankDoc = true
-        blankPageCount = 1
         activePageOrder.clear()
         activePageOrder.add(-1)
         editStates.clear()
@@ -157,22 +221,95 @@ class PdfStudioActivity : AppCompatActivity() {
         showPage(0)
     }
 
-    private fun openPdfUri(uri: Uri) {
-        closeCurrentDocument()
+    private fun insertBlankPage() {
+        if (activePageOrder.isEmpty()) {
+            createBlankDocument()
+            return
+        }
+        val insertIdx = (currentLogicalIndex + 1).coerceIn(0, activePageOrder.size)
+        activePageOrder.add(insertIdx, -1)
+        val shifted = mutableMapOf<Int, PageEditState>()
+        for ((idx, st) in editStates) {
+            if (idx >= insertIdx) {
+                shifted[idx + 1] = st
+            } else {
+                shifted[idx] = st
+            }
+        }
+        editStates.clear()
+        editStates.putAll(shifted)
+        showPage(insertIdx)
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
         try {
-            val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return
-            val r = PdfRenderer(pfd)
-            fileDescriptor = pfd
-            renderer = r
-            isBlankDoc = false
-            activePageOrder.clear()
-            for (i in 0 until r.pageCount) activePageOrder.add(i)
-            editStates.clear()
-            binding.tvPdfTitle.text = uri.lastPathSegment ?: "Document.pdf"
-            binding.pdfEmptyState.visibility = View.GONE
-            showPage(0)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Could not open PDF: ${e.message}", Toast.LENGTH_LONG).show()
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
+    }
+
+    private fun openPdfUri(uri: Uri) {
+        renderGeneration.incrementAndGet()
+        closeCurrentDocument()
+        binding.tvPdfTitle.text = "Opening…"
+        pdfExecutor.execute {
+            var pfd: ParcelFileDescriptor? = null
+            var newRenderer: PdfRenderer? = null
+            try {
+                pfd = contentResolver.openFileDescriptor(uri, "r")
+                if (pfd == null) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        Toast.makeText(this, "Could not open PDF file descriptor.", Toast.LENGTH_LONG).show()
+                    }
+                    return@execute
+                }
+                newRenderer = PdfRenderer(pfd)
+                val pageCount = newRenderer.pageCount
+                val title = resolveDisplayName(uri)
+                synchronized(rendererLock) {
+                    closeRendererLocked()
+                    fileDescriptor = pfd
+                    renderer = newRenderer
+                }
+                pfd = null
+                newRenderer = null
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        closeCurrentDocument()
+                        return@runOnUiThread
+                    }
+                    activePageOrder.clear()
+                    for (i in 0 until pageCount) activePageOrder.add(i)
+                    editStates.clear()
+                    binding.tvPdfTitle.text = title
+                    binding.pdfEmptyState.visibility = View.GONE
+                    showPage(0)
+                }
+            } catch (e: Exception) {
+                try {
+                    newRenderer?.close()
+                } catch (_: Exception) {
+                }
+                try {
+                    pfd?.close()
+                } catch (_: Exception) {
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    binding.tvPdfTitle.text = "KS PDF Studio"
+                    Toast.makeText(this, "Could not open PDF: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -184,27 +321,74 @@ class PdfStudioActivity : AppCompatActivity() {
 
         val state = editStates.getOrPut(clamped) { PageEditState() }
         val sourceIdx = activePageOrder[clamped]
+        val rotation = state.rotationDegrees
+        val gen = renderGeneration.incrementAndGet()
 
-        val rawBmp = if (sourceIdx < 0 || renderer == null) {
-            // Clean white A4-proportion blank sheet
-            Bitmap.createBitmap(840, 1188, Bitmap.Config.ARGB_8888).apply {
-                eraseColor(Color.WHITE)
+        val previewMaxWidth = if (isLowRamDevice) 840 else 1080
+        val previewMaxHeight = if (isLowRamDevice) 1400 else 1920
+
+        pdfExecutor.execute {
+            if (gen != renderGeneration.get()) return@execute
+            val rawBmp = if (sourceIdx < 0) {
+                createBlankSheetBitmap(lowRam = isLowRamDevice, forExport = false)
+            } else {
+                synchronized(rendererLock) {
+                    val r = renderer
+                    if (r == null) {
+                        createBlankSheetBitmap(lowRam = isLowRamDevice, forExport = false)
+                    } else {
+                        renderPdfPageLocked(r, sourceIdx, previewMaxWidth, previewMaxHeight)
+                    }
+                }
             }
-        } else {
-            renderPdfPage(renderer!!, sourceIdx, maxWidth = 1080)
-        }
 
-        val rotated = PdfPageCanvasView.rotateBitmapIfNeeded(rawBmp, state.rotationDegrees)
-        currentBitmap?.let { if (!it.isRecycled && it !== rotated) it.recycle() }
-        currentBitmap = rotated
-        binding.pdfCanvas.bindPage(rotated, state)
+            if (rawBmp == null) return@execute
+            val rotated = PdfPageCanvasView.rotateBitmapIfNeeded(rawBmp, rotation)
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed || gen != renderGeneration.get()) {
+                    if (!rotated.isRecycled) rotated.recycle()
+                    return@runOnUiThread
+                }
+                binding.pdfCanvas.bindPage(rotated, state)
+                val old = currentBitmap
+                currentBitmap = rotated
+                if (old != null && old !== rotated && !old.isRecycled) {
+                    old.recycle()
+                }
+            }
+        }
     }
 
-    private fun renderPdfPage(r: PdfRenderer, pageIndex: Int, maxWidth: Int): Bitmap {
+    private fun createBlankSheetBitmap(lowRam: Boolean, forExport: Boolean): Bitmap {
+        val w = if (forExport) {
+            if (lowRam) 960 else 1080
+        } else {
+            if (lowRam) 720 else 840
+        }
+        val h = if (forExport) {
+            if (lowRam) 1358 else 1528
+        } else {
+            if (lowRam) 1018 else 1188
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).apply {
+            eraseColor(Color.WHITE)
+        }
+    }
+
+    private fun renderPdfPageLocked(
+        r: PdfRenderer,
+        pageIndex: Int,
+        maxWidth: Int,
+        maxHeight: Int
+    ): Bitmap? {
+        if (pageIndex < 0 || pageIndex >= r.pageCount) return null
         r.openPage(pageIndex).use { page ->
-            val scale = maxWidth.toFloat() / page.width.coerceAtLeast(1)
-            val w = (page.width * scale).toInt().coerceIn(200, 1600)
-            val h = (page.height * scale).toInt().coerceIn(200, 2200)
+            val pw = page.width.coerceAtLeast(1)
+            val ph = page.height.coerceAtLeast(1)
+            val scale = minOf(maxWidth.toFloat() / pw, maxHeight.toFloat() / ph)
+            val w = (pw * scale).toInt().coerceIn(200, maxWidth)
+            val h = (ph * scale).toInt().coerceIn(200, maxHeight)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bmp.eraseColor(Color.WHITE)
             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -233,17 +417,34 @@ class PdfStudioActivity : AppCompatActivity() {
     }
 
     private fun exportEditedPdf(destUri: Uri) {
+        val pageOrderSnapshot = activePageOrder.toList()
+        val statesSnapshot = HashMap<Int, PageEditState>(pageOrderSnapshot.size)
+        for (i in pageOrderSnapshot.indices) {
+            statesSnapshot[i] = editStates[i]?.deepCopy() ?: PageEditState()
+        }
+        val exportMaxW = if (isLowRamDevice) 1080 else 1240
+        val exportMaxH = if (isLowRamDevice) 1680 else 1960
+
         Toast.makeText(this, "Exporting PDF…", Toast.LENGTH_SHORT).show()
-        thread {
+        pdfExecutor.execute {
+            val scratch = PdfPageCanvasView.AnnotationScratch()
+            val outDoc = PdfDocument()
             try {
-                val outDoc = PdfDocument()
-                for (i in activePageOrder.indices) {
-                    val srcIdx = activePageOrder[i]
-                    val state = editStates[i] ?: PageEditState()
-                    val base = if (srcIdx < 0 || renderer == null) {
-                        Bitmap.createBitmap(1080, 1528, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                for (i in pageOrderSnapshot.indices) {
+                    val srcIdx = pageOrderSnapshot[i]
+                    val state = statesSnapshot[i] ?: PageEditState()
+                    val base = if (srcIdx < 0) {
+                        createBlankSheetBitmap(lowRam = isLowRamDevice, forExport = true)
                     } else {
-                        renderPdfPage(renderer!!, srcIdx, maxWidth = 1240)
+                        synchronized(rendererLock) {
+                            val r = renderer
+                            if (r == null) {
+                                createBlankSheetBitmap(lowRam = isLowRamDevice, forExport = true)
+                            } else {
+                                renderPdfPageLocked(r, srcIdx, exportMaxW, exportMaxH)
+                                    ?: createBlankSheetBitmap(lowRam = isLowRamDevice, forExport = true)
+                            }
+                        }
                     }
                     val rotated = PdfPageCanvasView.rotateBitmapIfNeeded(base, state.rotationDegrees)
                     val pageInfo = PdfDocument.PageInfo.Builder(rotated.width, rotated.height, i + 1).create()
@@ -253,29 +454,45 @@ class PdfStudioActivity : AppCompatActivity() {
                     binding.pdfCanvas.drawAnnotations(
                         c,
                         RectF(0f, 0f, rotated.width.toFloat(), rotated.height.toFloat()),
-                        state
+                        state,
+                        scratch
                     )
                     outDoc.finishPage(page)
                     rotated.recycle()
                 }
                 contentResolver.openOutputStream(destUri)?.use { out ->
                     outDoc.writeTo(out)
-                }
-                outDoc.close()
+                } ?: throw IllegalStateException("Unable to open output stream")
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     Toast.makeText(this, "Saved edited PDF cleanly!", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     Toast.makeText(this, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                try {
+                    outDoc.close()
+                } catch (_: Exception) {
                 }
             }
         }
     }
 
     private fun closeCurrentDocument() {
-        currentBitmap?.let { if (!it.isRecycled) it.recycle() }
+        val old = currentBitmap
         currentBitmap = null
+        if (old != null && !old.isRecycled) {
+            old.recycle()
+        }
+        synchronized(rendererLock) {
+            closeRendererLocked()
+        }
+    }
+
+    private fun closeRendererLocked() {
         try {
             renderer?.close()
         } catch (_: Exception) {

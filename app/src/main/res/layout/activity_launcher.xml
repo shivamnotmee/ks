@@ -3,7 +3,14 @@
     android:id="@+id/launcherRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#26000000">
+    android:background="#0B0B0F">
+
+    <ImageView
+        android:id="@+id/ivLauncherWallpaper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -41,6 +48,7 @@
                 android:paddingHorizontal="14dp">
 
                 <View
+                    android:id="@+id/dynamicPillDot"
                     android:layout_width="7dp"
                     android:layout_height="7dp"
                     android:layout_marginEnd="6dp"
@@ -81,6 +89,7 @@
 
             <!-- Clock & Date Glass Widget -->
             <LinearLayout
+                android:id="@+id/widgetClockCard"
                 android:layout_width="0dp"
                 android:layout_height="96dp"
                 android:layout_marginEnd="6dp"

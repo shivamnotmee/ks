@@ -12,6 +12,7 @@ import com.shivamnotmee.ks.core.FormatUtils
 import com.shivamnotmee.ks.core.KsApplication
 import com.shivamnotmee.ks.pdf.PdfStudioActivity
 import com.shivamnotmee.ks.setup.SetupWizardActivity
+import com.shivamnotmee.ks.theme.ThemeWallpaperActivity
 import com.shivamnotmee.ks.ui.LiquidGlassHelper
 
 data class LauncherAppEntry(
@@ -31,7 +32,7 @@ object LauncherAppRepository {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
         val resolved = pm.queryIntentActivities(intent, 0)
-        val list = ArrayList<LauncherAppEntry>(resolved.size + 4)
+        val list = ArrayList<LauncherAppEntry>(resolved.size + 5)
 
         // Built-in KS iOS Apps always pinned cleanly at the top
         list.add(
@@ -52,6 +53,16 @@ object LauncherAppRepository {
                 category = "Productivity",
                 customTarget = PdfStudioActivity::class.java,
                 badgeColor = 0xFFFF453A.toInt()
+            )
+        )
+        list.add(
+            LauncherAppEntry(
+                label = "KS Themes",
+                packageName = context.packageName,
+                activityName = ThemeWallpaperActivity::class.java.name,
+                category = "Personalization",
+                customTarget = ThemeWallpaperActivity::class.java,
+                badgeColor = 0xFFBF5AF2.toInt()
             )
         )
         list.add(
@@ -108,8 +119,30 @@ object LauncherAppRepository {
     private fun renderCustomKsIcon(entry: LauncherAppEntry, sizePx: Int): Bitmap {
         val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = entry.badgeColor }
         val r = sizePx * 0.24f
+
+        if (entry.customTarget == ThemeWallpaperActivity::class.java) {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C1C26.toInt() }
+            c.drawRoundRect(RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()), r, r, bgPaint)
+
+            val cx = sizePx * 0.5f
+            val cy = sizePx * 0.5f
+            val offset = sizePx * 0.16f
+            val dotR = sizePx * 0.18f
+            val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            petalPaint.color = 0xCC0A84FF.toInt()
+            c.drawCircle(cx, cy - offset, dotR, petalPaint)
+            petalPaint.color = 0xCCBF5AF2.toInt()
+            c.drawCircle(cx + offset, cy, dotR, petalPaint)
+            petalPaint.color = 0xCCC67D4B.toInt()
+            c.drawCircle(cx, cy + offset, dotR, petalPaint)
+            petalPaint.color = 0xCCF6EFE2.toInt()
+            c.drawCircle(cx - offset, cy, dotR, petalPaint)
+            return out
+        }
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = entry.badgeColor }
         c.drawRoundRect(RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()), r, r, bgPaint)
 
         val tag = when (entry.customTarget) {

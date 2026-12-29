@@ -31,6 +31,10 @@ class KsPrefs(context: Context) {
         get() = prefs.getBoolean("kb_haptics", true)
         set(value) = prefs.edit().putBoolean("kb_haptics", value).apply()
 
+    var doubleSpacePeriodEnabled: Boolean
+        get() = prefs.getBoolean("kb_double_space_period", true)
+        set(value) = prefs.edit().putBoolean("kb_double_space_period", value).apply()
+
     var totalBytesCleaned: Long
         get() = prefs.getLong("total_bytes_cleaned", 0L)
         set(value) = prefs.edit().putLong("total_bytes_cleaned", value).apply()

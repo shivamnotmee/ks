@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -14,10 +15,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 class KsGestureAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val CACHE_QUEUE_TIMEOUT_MS = 10_000L
+
         @Volatile
         private var instance: KsGestureAccessibilityService? = null
         private val pendingCacheQueue = ArrayDeque<String>()
         private var activeCacheStep = 0 // 0=idle, 1=find Storage, 2=find Clear cache
+        private var lastStepElapsedMs = 0L
 
         fun isRunning(): Boolean = instance != null
 
@@ -45,8 +49,9 @@ class KsGestureAccessibilityService : AccessibilityService() {
         fun startCacheClearQueue(context: Context, packages: List<String>) {
             pendingCacheQueue.clear()
             pendingCacheQueue.addAll(packages)
-            activeCacheStep = 1
-            openNextQueuedPackage(context)
+            activeCacheStep = if (pendingCacheQueue.isEmpty()) 0 else 1
+            lastStepElapsedMs = SystemClock.elapsedRealtime()
+            openNextQueuedPackage(context.applicationContext)
         }
 
         private fun openNextQueuedPackage(context: Context) {
@@ -55,10 +60,20 @@ class KsGestureAccessibilityService : AccessibilityService() {
                 activeCacheStep = 0
                 return
             }
+            lastStepElapsedMs = SystemClock.elapsedRealtime()
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            try {
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                pendingCacheQueue.removeFirstOrNull()
+                if (pendingCacheQueue.isEmpty()) {
+                    activeCacheStep = 0
+                } else {
+                    openNextQueuedPackage(context)
+                }
+            }
         }
     }
 
@@ -70,17 +85,23 @@ class KsGestureAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        cleanupCacheQueue()
         if (instance === this) instance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        cleanupCacheQueue()
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (activeCacheStep == 0 || pendingCacheQueue.isEmpty()) return
+        if (SystemClock.elapsedRealtime() - lastStepElapsedMs > CACHE_QUEUE_TIMEOUT_MS) {
+            cleanupCacheQueue()
+            return
+        }
         val pkg = event?.packageName?.toString() ?: return
         if (!pkg.contains("settings")) return
 
@@ -89,6 +110,7 @@ class KsGestureAccessibilityService : AccessibilityService() {
             1 -> {
                 if (clickNodeByKeywords(root, listOf("Storage", "Storage & cache", "Internal storage"))) {
                     activeCacheStep = 2
+                    lastStepElapsedMs = SystemClock.elapsedRealtime()
                 }
             }
             2 -> {
@@ -96,7 +118,8 @@ class KsGestureAccessibilityService : AccessibilityService() {
                 pendingCacheQueue.removeFirstOrNull()
                 if (pendingCacheQueue.isNotEmpty()) {
                     activeCacheStep = 1
-                    handler.postDelayed({ openNextQueuedPackage(this) }, 450L)
+                    lastStepElapsedMs = SystemClock.elapsedRealtime()
+                    handler.postDelayed({ openNextQueuedPackage(applicationContext) }, 450L)
                 } else {
                     activeCacheStep = 0
                     handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 400L)
@@ -113,7 +136,7 @@ class KsGestureAccessibilityService : AccessibilityService() {
                 while (target != null && !target.isClickable) {
                     target = target.parent
                 }
-                if (target != null && target.isEnabled) {
+                if (target != null && target.isClickable && target.isEnabled) {
                     target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     return true
                 }
@@ -122,8 +145,13 @@ class KsGestureAccessibilityService : AccessibilityService() {
         return false
     }
 
-    override fun onInterrupt() {
+    private fun cleanupCacheQueue() {
+        handler.removeCallbacksAndMessages(null)
         activeCacheStep = 0
         pendingCacheQueue.clear()
+    }
+
+    override fun onInterrupt() {
+        cleanupCacheQueue()
     }
 }

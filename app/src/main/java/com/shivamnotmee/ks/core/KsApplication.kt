@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.util.LruCache
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * KS Application enforcing a strict cache-free, low-RAM footprint for 2 GB RAM devices (Vivo 1820).
@@ -14,6 +15,9 @@ class KsApplication : Application() {
 
     lateinit var iconCache: LruCache<String, Bitmap>
         private set
+
+    private val cacheLock = Any()
+    private val diskExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate() {
         super.onCreate()
@@ -25,30 +29,56 @@ class KsApplication : Application() {
                 return (value.byteCount / 1024).coerceAtLeast(1)
             }
         }
-        purgeOwnDiskCache()
+        purgeOwnDiskCacheAsync()
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
                 iconCache.evictAll()
-                purgeOwnDiskCache()
+                purgeOwnDiskCacheAsync()
             }
-            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
-                iconCache.trimToSize(iconCache.maxSize() / 2)
-                purgeOwnDiskCache()
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                iconCache.trimToSize((iconCache.maxSize() / 2).coerceAtLeast(1))
+                purgeOwnDiskCacheAsync()
             }
         }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        iconCache.evictAll()
+        purgeOwnDiskCacheAsync()
+    }
+
+    fun purgeOwnDiskCacheAsync() {
+        diskExecutor.execute { purgeOwnDiskCache() }
+    }
+
+    /**
+     * Releases KS in-memory bitmap cache and deletes any residual KS disk cache.
+     * Must be called from a background thread when possible.
+     */
+    fun trimMemoryRelief(): Long {
+        iconCache.evictAll()
+        val freed = purgeOwnDiskCache()
+        System.gc()
+        return freed
     }
 
     /**
      * Ensures KS itself leaves virtually 0 B of temporary/cache files on disk.
      */
-    fun purgeOwnDiskCache(): Long {
+    fun purgeOwnDiskCache(): Long = synchronized(cacheLock) {
         var freed = 0L
         freed += deleteChildren(cacheDir)
-        externalCacheDir?.let { freed += deleteChildren(it) }
+        try {
+            externalCacheDir?.let { freed += deleteChildren(it) }
+        } catch (_: Exception) {
+        }
         return freed
     }
 

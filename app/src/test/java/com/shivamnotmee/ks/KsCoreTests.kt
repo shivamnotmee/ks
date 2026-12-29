@@ -2,14 +2,20 @@ package com.shivamnotmee.ks
 
 import com.shivamnotmee.ks.core.FormatUtils
 import com.shivamnotmee.ks.core.JunkCategory
+import com.shivamnotmee.ks.core.KsTheme
+import com.shivamnotmee.ks.core.KsThemeMode
 import com.shivamnotmee.ks.gestures.GestureMath
 import com.shivamnotmee.ks.gestures.SwipeGesture
 import com.shivamnotmee.ks.keyboard.KeyAction
 import com.shivamnotmee.ks.keyboard.KeyboardLayer
 import com.shivamnotmee.ks.keyboard.KeyboardLayoutEngine
+import com.shivamnotmee.ks.pdf.InkStroke
+import com.shivamnotmee.ks.pdf.NormalizedPoint
 import com.shivamnotmee.ks.pdf.PageEditState
 import com.shivamnotmee.ks.pdf.PdfTextNote
+import com.shivamnotmee.ks.theme.WallpaperPreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -81,12 +87,40 @@ class KsCoreTests {
     }
 
     @Test
-    fun pdfEditState_supportsUndoInOrder() {
+    fun pdfEditState_supportsUndoAndIsolatedDeepCopy() {
         val state = PageEditState()
+        state.strokes.add(
+            InkStroke(
+                points = mutableListOf(NormalizedPoint(0.1f, 0.2f)),
+                color = 0xFF0A84FF.toInt(),
+                strokeWidthRatio = 0.005f,
+                isHighlighter = false
+            )
+        )
+        state.undoOrder.add(true)
         state.notes.add(PdfTextNote(0.2f, 0.3f, "Approved", 0xFF0A84FF.toInt()))
         state.undoOrder.add(false)
-        assertEquals(1, state.notes.size)
+
+        val snapshot = state.deepCopy()
         assertTrue(state.undoLast())
         assertEquals(0, state.notes.size)
+        assertEquals(1, snapshot.notes.size)
+        assertEquals(1, snapshot.strokes.size)
+    }
+
+    @Test
+    fun ksTheme_providesBlackWhiteAndCreamyPalettesWithMatchingPresets() {
+        val black = KsTheme.paletteFor(KsThemeMode.BLACK)
+        val white = KsTheme.paletteFor(KsThemeMode.WHITE)
+        val creamy = KsTheme.paletteFor(KsThemeMode.CREAMY)
+
+        assertFalse(black.isLight)
+        assertTrue(white.isLight)
+        assertTrue(creamy.isLight)
+        assertEquals(KsThemeMode.CREAMY, KsThemeMode.fromName("creamy"))
+        assertEquals("CREAMY_LATTE", KsTheme.defaultPresetNameFor(KsThemeMode.CREAMY))
+        assertEquals(2, WallpaperPreset.entries.count { it.themeMode == KsThemeMode.BLACK })
+        assertEquals(2, WallpaperPreset.entries.count { it.themeMode == KsThemeMode.WHITE })
+        assertEquals(2, WallpaperPreset.entries.count { it.themeMode == KsThemeMode.CREAMY })
     }
 }

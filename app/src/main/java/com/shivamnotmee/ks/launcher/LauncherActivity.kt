@@ -2,6 +2,7 @@ package com.shivamnotmee.ks.launcher
 
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +14,7 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -24,13 +26,19 @@ import com.shivamnotmee.ks.controlcenter.KsEdgeOverlayService
 import com.shivamnotmee.ks.core.FormatUtils
 import com.shivamnotmee.ks.core.KsApplication
 import com.shivamnotmee.ks.core.KsPrefs
+import com.shivamnotmee.ks.core.KsTheme
+import com.shivamnotmee.ks.core.KsThemeMode
+import com.shivamnotmee.ks.core.ThemePalette
 import com.shivamnotmee.ks.databinding.ActivityLauncherBinding
 import com.shivamnotmee.ks.pdf.PdfStudioActivity
 import com.shivamnotmee.ks.setup.SetupWizardActivity
+import com.shivamnotmee.ks.theme.ThemeWallpaperActivity
+import com.shivamnotmee.ks.theme.WallpaperEngine
 import com.shivamnotmee.ks.ui.LiquidGlassHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class LauncherActivity : AppCompatActivity() {
@@ -38,6 +46,12 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var binding: ActivityLauncherBinding
     private lateinit var prefs: KsPrefs
     private var allApps: List<LauncherAppEntry> = emptyList()
+    private var currentPalette: ThemePalette = KsTheme.paletteFor(KsThemeMode.BLACK)
+
+    private var loadedWallpaperSignature: String? = null
+    private var activeWallpaperBitmap: Bitmap? = null
+    private val wallpaperGen = AtomicInteger(0)
+
     private val clockHandler = Handler(Looper.getMainLooper())
     private val clockTicker = object : Runnable {
         override fun run() {
@@ -52,8 +66,22 @@ class LauncherActivity : AppCompatActivity() {
         setContentView(binding.root)
         prefs = KsPrefs(this)
 
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.spotlightOverlay.visibility == View.VISIBLE) {
+                    closeSpotlight()
+                } else if (binding.homePager.currentItem != 0) {
+                    binding.homePager.setCurrentItem(0, true)
+                }
+            }
+        })
+
         binding.btnOpenSetupTop.setOnClickListener {
             startActivity(Intent(this, SetupWizardActivity::class.java))
+        }
+        binding.widgetClockCard.setOnLongClickListener {
+            startActivity(Intent(this, ThemeWallpaperActivity::class.java))
+            true
         }
         binding.widgetCleanerCard.setOnClickListener {
             startActivity(Intent(this, CleanerActivity::class.java))
@@ -80,12 +108,14 @@ class LauncherActivity : AppCompatActivity() {
 
         binding.rvSpotlightResults.layoutManager = GridLayoutManager(this, 4)
 
+        applyThemeAndWallpaper()
         loadAppsAsync()
         ensureOverlayServiceRunning()
     }
 
     override fun onResume() {
         super.onResume()
+        applyThemeAndWallpaper()
         updateClockAndWidgets()
         clockHandler.post(clockTicker)
         (application as KsApplication).purgeOwnDiskCache()
@@ -97,12 +127,102 @@ class LauncherActivity : AppCompatActivity() {
         clockHandler.removeCallbacks(clockTicker)
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    override fun onDestroy() {
+        super.onDestroy()
+        binding.ivLauncherWallpaper.setImageDrawable(null)
+        activeWallpaperBitmap?.let {
+            if (!it.isRecycled) it.recycle()
+        }
+        activeWallpaperBitmap = null
+    }
+
+    private fun applyThemeAndWallpaper() {
+        val palette = KsTheme.getPalette(this)
+        currentPalette = palette
+
+        KsTheme.applyWindowChrome(this, palette, solidBackground = false)
+        binding.launcherRoot.setBackgroundColor(palette.backgroundColor)
+
+        binding.tvNotchLeftTime.setTextColor(palette.textPrimary)
+        KsTheme.stylePill(binding.dynamicNotchPill, palette)
+        binding.tvDynamicPillStatus.setTextColor(palette.textPrimary)
+
+        KsTheme.stylePill(binding.btnOpenSetupTop, palette)
+        binding.btnOpenSetupTop.setTextColor(palette.accentColor)
+
+        KsTheme.styleGlassCard(binding.widgetClockCard, palette)
+        binding.tvWidgetClock.setTextColor(palette.textPrimary)
+        binding.tvWidgetBattery.setTextColor(palette.textSecondary)
+
+        KsTheme.styleGlassCard(binding.widgetCleanerCard, palette)
+        binding.tvWidgetRam.setTextColor(palette.textPrimary)
+        binding.tvWidgetStorage.setTextColor(palette.accentColor)
+
+        binding.tvPageIndicator.setTextColor(palette.textSecondary)
+        KsTheme.styleSearchBar(binding.btnSpotlightPill, palette, radiusDp = 999f)
+        binding.btnSpotlightPill.setTextColor(palette.textSecondary)
+
+        KsTheme.styleDock(binding.iosDock, palette)
+        styleDockSlotLabel(binding.dockSlot1.root, palette)
+        styleDockSlotLabel(binding.dockSlot2.root, palette)
+        styleDockSlotLabel(binding.dockSlot3.root, palette)
+        styleDockSlotLabel(binding.dockSlot4.root, palette)
+
+        binding.spotlightOverlay.setBackgroundColor(palette.spotlightOverlayColor)
+        KsTheme.styleSearchBar(binding.etSpotlight, palette)
+        binding.etSpotlight.setTextColor(palette.textPrimary)
+        binding.etSpotlight.setHintTextColor(palette.textSecondary)
+        binding.btnCloseSpotlight.setTextColor(palette.accentColor)
+
+        (binding.homePager.adapter as? HomePagerAdapter)?.updatePalette(palette)
         if (binding.spotlightOverlay.visibility == View.VISIBLE) {
-            closeSpotlight()
-        } else if (binding.homePager.currentItem != 0) {
-            binding.homePager.setCurrentItem(0, true)
+            filterSpotlight(binding.etSpotlight.text?.toString().orEmpty())
+        }
+
+        val sig = KsTheme.wallpaperSignature(this)
+        if (sig != loadedWallpaperSignature) {
+            loadedWallpaperSignature = sig
+            refreshWallpaperBitmapAsync()
+        }
+    }
+
+    private fun refreshWallpaperBitmapAsync() {
+        val gen = wallpaperGen.incrementAndGet()
+        if (!KsTheme.isLauncherWallpaperEnabled(this)) {
+            binding.ivLauncherWallpaper.setImageDrawable(null)
+            activeWallpaperBitmap?.let { if (!it.isRecycled) it.recycle() }
+            activeWallpaperBitmap = null
+            return
+        }
+
+        thread {
+            val bmp = WallpaperEngine.loadActiveWallpaper(
+                context = this,
+                targetWidth = WallpaperEngine.MAX_WIDTH,
+                targetHeight = WallpaperEngine.MAX_HEIGHT
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed || gen != wallpaperGen.get()) {
+                    if (!bmp.isRecycled) bmp.recycle()
+                    return@runOnUiThread
+                }
+                val old = activeWallpaperBitmap
+                activeWallpaperBitmap = bmp
+                binding.ivLauncherWallpaper.setImageBitmap(bmp)
+                if (old != null && old !== bmp && !old.isRecycled) {
+                    old.recycle()
+                }
+            }
+        }
+    }
+
+    private fun styleDockSlotLabel(slot: View, palette: ThemePalette) {
+        val tv = slot.findViewById<TextView>(R.id.tvAppLabel) ?: return
+        tv.setTextColor(palette.textPrimary)
+        if (palette.isLight) {
+            tv.setShadowLayer(1.5f, 0f, 1f, 0x40FFFFFF)
+        } else {
+            tv.setShadowLayer(2f, 0f, 1f, 0x80000000.toInt())
         }
     }
 
@@ -120,6 +240,7 @@ class LauncherActivity : AppCompatActivity() {
         thread {
             val loaded = LauncherAppRepository.loadAllApps(this)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 allApps = loaded
                 bindDock(iconPx)
                 bindPages(iconPx)
@@ -130,18 +251,22 @@ class LauncherActivity : AppCompatActivity() {
     private fun bindPages(iconPx: Int) {
         val pageSize = 16 // 4x4 airy iOS layout suited for Vivo 1820 screen
         val pages = allApps.chunked(pageSize).ifEmpty { listOf(emptyList()) }
-        binding.homePager.adapter = HomePagerAdapter(this, pages, allApps, iconPx) { entry ->
+        binding.homePager.adapter = HomePagerAdapter(this, pages, allApps, iconPx, currentPalette) { entry ->
             LauncherAppRepository.launch(this, entry)
         }
+        val total = pages.size + 1
+        updatePageDots(binding.homePager.currentItem, total)
         binding.homePager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                val total = pages.size + 1
-                val dots = (0 until total).joinToString(" ") { idx ->
-                    if (idx == position) "●" else "○"
-                }
-                binding.tvPageIndicator.text = dots
+                updatePageDots(position, total)
             }
         })
+    }
+
+    private fun updatePageDots(position: Int, total: Int) {
+        binding.tvPageIndicator.text = (0 until total).joinToString(" ") { idx ->
+            if (idx == position) "●" else "○"
+        }
     }
 
     private fun bindDock(iconPx: Int) {
@@ -151,7 +276,7 @@ class LauncherActivity : AppCompatActivity() {
             ?: LauncherAppEntry("KS PDF", packageName, null, "Productivity", PdfStudioActivity::class.java, 0xFFFF453A.toInt())
         val dialer = allApps.firstOrNull {
             it.packageName.contains("dialer") || it.packageName.contains("phone") || it.label.equals("Phone", true)
-        } ?: allApps.firstOrNull { it.customTarget == SetupWizardActivity::class.java } ?: cleaner
+        } ?: allApps.firstOrNull { it.customTarget == ThemeWallpaperActivity::class.java } ?: cleaner
         val browser = allApps.firstOrNull {
             it.packageName.contains("chrome") || it.packageName.contains("browser") || it.label.contains("Browser", true)
         } ?: allApps.firstOrNull { it.customTarget == SetupWizardActivity::class.java } ?: pdfStudio
@@ -166,6 +291,7 @@ class LauncherActivity : AppCompatActivity() {
         slot.findViewById<ImageView>(R.id.ivAppIcon)
             .setImageBitmap(LauncherAppRepository.getSquircleIcon(this, entry, iconPx))
         slot.findViewById<TextView>(R.id.tvAppLabel).text = entry.label
+        styleDockSlotLabel(slot, currentPalette)
         slot.setOnClickListener { LauncherAppRepository.launch(this, entry) }
     }
 
@@ -212,7 +338,7 @@ class LauncherActivity : AppCompatActivity() {
             allApps.filter { it.label.lowercase(Locale.getDefault()).contains(q) }.take(24)
         }
         val iconPx = (54 * resources.displayMetrics.density).toInt()
-        binding.rvSpotlightResults.adapter = AppGridAdapter(this, filtered, iconPx) { entry ->
+        binding.rvSpotlightResults.adapter = AppGridAdapter(this, filtered, iconPx, currentPalette) { entry ->
             closeSpotlight()
             LauncherAppRepository.launch(this, entry)
         }

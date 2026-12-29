@@ -6,6 +6,7 @@ import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Environment
 import android.os.Process
 import android.os.StatFs
@@ -29,13 +30,19 @@ data class AppCacheEntry(
 object AppCacheInspector {
 
     fun getDeviceHealth(context: Context): DeviceHealthSnapshot {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val appCtx = context.applicationContext
+        val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(memInfo)
 
-        val stat = StatFs(Environment.getDataDirectory().path)
-        val totalStorage = stat.blockCountLong * stat.blockSizeLong
-        val freeStorage = stat.availableBlocksLong * stat.blockSizeLong
+        var totalStorage = 0L
+        var freeStorage = 0L
+        try {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            totalStorage = stat.blockCountLong * stat.blockSizeLong
+            freeStorage = stat.availableBlocksLong * stat.blockSizeLong
+        } catch (_: Exception) {
+        }
         return DeviceHealthSnapshot(
             totalRamBytes = memInfo.totalMem,
             availableRamBytes = memInfo.availMem,
@@ -45,22 +52,38 @@ object AppCacheInspector {
     }
 
     fun hasUsageStatsPermission(context: Context): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = appOps.checkOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName
-        )
+        val appCtx = context.applicationContext
+        val appOps = appCtx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                appCtx.packageName
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                appCtx.packageName
+            )
+        }
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
     fun queryTopCachedApps(context: Context, limit: Int = 25): List<AppCacheEntry> {
-        if (!hasUsageStatsPermission(context)) return emptyList()
-        val pm = context.packageManager
-        val statsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+        val appCtx = context.applicationContext
+        if (!hasUsageStatsPermission(appCtx)) return emptyList()
+        val pm = appCtx.packageManager
+        val statsManager = appCtx.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
         val storageUuid: UUID = StorageManager.UUID_DEFAULT
         val userHandle = Process.myUserHandle()
-        val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getInstalledApplications(0)
+        }
         val result = ArrayList<AppCacheEntry>()
 
         for (app in apps) {

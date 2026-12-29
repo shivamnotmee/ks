@@ -45,4 +45,22 @@ data class PageEditState(
         }
         return true
     }
+
+    fun deepCopy(): PageEditState {
+        val copiedStrokes = MutableList(strokes.size) { idx ->
+            val s = strokes[idx]
+            InkStroke(
+                points = s.points.toMutableList(),
+                color = s.color,
+                strokeWidthRatio = s.strokeWidthRatio,
+                isHighlighter = s.isHighlighter
+            )
+        }
+        return PageEditState(
+            rotationDegrees = rotationDegrees,
+            strokes = copiedStrokes,
+            notes = notes.toMutableList(),
+            undoOrder = undoOrder.toMutableList()
+        )
+    }
 }
