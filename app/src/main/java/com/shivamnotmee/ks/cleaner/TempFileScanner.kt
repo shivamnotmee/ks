@@ -20,9 +20,17 @@ data class ScanReport(
     val ownCacheBytes: Long
 )
 
+data class CleanResult(
+    val deletedCount: Int,
+    val skippedCount: Int,
+    val freedBytes: Long,
+    val remainingGroups: List<JunkGroup>
+)
+
 object TempFileScanner {
 
     private const val MAX_SCAN_DEPTH = 8
+    private const val KS_ANDROID_DATA_SEGMENT = "/android/data/com.shivamnotmee.ks"
 
     private val protectedSuffixes = arrayOf(
         "/android",
@@ -86,7 +94,7 @@ object TempFileScanner {
             }
             val pathLower = child.absolutePath.lowercase(Locale.US)
             if (child.isDirectory) {
-                if (pathLower.endsWith("/android/obb")) {
+                if (isProtectedSubtree(pathLower)) {
                     dirEffectivelyEmpty = false
                     continue
                 }
@@ -112,25 +120,43 @@ object TempFileScanner {
         return false
     }
 
-    fun deleteSelectedGroups(groups: List<JunkGroup>): Pair<Int, Long> {
-        var deletedItems = 0
+    fun deleteSelectedGroups(groups: List<JunkGroup>): CleanResult {
+        var deletedCount = 0
+        var skippedCount = 0
         var freedBytes = 0L
         val root = Environment.getExternalStorageDirectory()
         val candidateEmptyParents = HashSet<File>()
         val emptyFoldersSelected = groups.any { it.category == JunkCategory.EMPTY_FOLDERS && it.selected }
+        val deletedPaths = HashSet<String>()
 
         // Pass 1: Delete all selected files first
         for (group in groups) {
             if (!group.selected || group.category == JunkCategory.EMPTY_FOLDERS) continue
             for (file in group.files) {
-                val len = if (file.isFile) file.length() else 0L
+                val pathLower = file.absolutePath.lowercase(Locale.US)
+                if (isProtectedFilePath(pathLower)) {
+                    skippedCount++
+                    continue
+                }
+                if (!file.exists()) {
+                    deletedPaths.add(file.absolutePath)
+                    continue
+                }
+                if (isSymbolicLinkSafe(file) || !file.isFile) {
+                    skippedCount++
+                    continue
+                }
+                val len = file.length()
                 val parent = file.parentFile
                 if (file.delete()) {
-                    deletedItems++
+                    deletedCount++
                     freedBytes += len
+                    deletedPaths.add(file.absolutePath)
                     if (parent != null) {
                         candidateEmptyParents.add(parent)
                     }
+                } else {
+                    skippedCount++
                 }
             }
         }
@@ -140,14 +166,29 @@ object TempFileScanner {
             if (!group.selected || group.category != JunkCategory.EMPTY_FOLDERS) continue
             val sortedDirs = group.files.sortedByDescending { it.absolutePath.length }
             for (dir in sortedDirs) {
-                if (dir.exists() && dir.isDirectory && !isProtectedDirectory(dir, root)) {
-                    val parent = dir.parentFile
-                    if (dir.delete()) {
-                        deletedItems++
-                        if (parent != null) {
-                            candidateEmptyParents.add(parent)
-                        }
+                if (deletedPaths.contains(dir.absolutePath)) continue
+                if (!dir.exists()) {
+                    deletedPaths.add(dir.absolutePath)
+                    continue
+                }
+                if (!dir.isDirectory || isSymbolicLinkSafe(dir) || isProtectedDirectory(dir, root)) {
+                    skippedCount++
+                    continue
+                }
+                val children = dir.listFiles()
+                if (children == null || children.isNotEmpty()) {
+                    skippedCount++
+                    continue
+                }
+                val parent = dir.parentFile
+                if (dir.delete()) {
+                    deletedCount++
+                    deletedPaths.add(dir.absolutePath)
+                    if (parent != null) {
+                        candidateEmptyParents.add(parent)
                     }
+                } else {
+                    skippedCount++
                 }
             }
         }
@@ -160,18 +201,17 @@ object TempFileScanner {
             candidateEmptyParents.clear()
             var anyDeleted = false
             for (dir in snapshot) {
-                if (!dir.exists() || !dir.isDirectory || isProtectedDirectory(dir, root)) continue
-                val pathLower = dir.absolutePath.lowercase(Locale.US)
-                val isTempSubdir = pathLower.contains("/.thumbnails") ||
-                    pathLower.contains("/cache") ||
-                    pathLower.contains("/temp") ||
-                    pathLower.contains("/logs")
-                if (!emptyFoldersSelected && !isTempSubdir) continue
+                if (deletedPaths.contains(dir.absolutePath)) continue
+                if (!dir.exists() || !dir.isDirectory || isSymbolicLinkSafe(dir) || isProtectedDirectory(dir, root)) {
+                    continue
+                }
+                if (!emptyFoldersSelected && !isTempSubdir(dir)) continue
                 val remaining = dir.listFiles()
                 if (remaining != null && remaining.isEmpty()) {
                     val parent = dir.parentFile
                     if (dir.delete()) {
-                        deletedItems++
+                        deletedCount++
+                        deletedPaths.add(dir.absolutePath)
                         anyDeleted = true
                         if (parent != null) {
                             candidateEmptyParents.add(parent)
@@ -182,12 +222,87 @@ object TempFileScanner {
             if (!anyDeleted) break
         }
 
-        return deletedItems to freedBytes
+        // Rebuild remaining groups accurately so unselected or failed items are never stale
+        val remainingGroups = ArrayList<JunkGroup>(groups.size)
+        for (group in groups) {
+            val keptFiles = group.files.filter { file ->
+                !deletedPaths.contains(file.absolutePath) && file.exists()
+            }
+            if (keptFiles.isNotEmpty()) {
+                val keptBytes = if (group.category == JunkCategory.EMPTY_FOLDERS) {
+                    0L
+                } else {
+                    keptFiles.sumOf { if (it.isFile) it.length() else 0L }
+                }
+                remainingGroups.add(
+                    JunkGroup(
+                        category = group.category,
+                        files = keptFiles,
+                        totalBytes = keptBytes,
+                        selected = group.selected
+                    )
+                )
+            }
+        }
+
+        return CleanResult(
+            deletedCount = deletedCount,
+            skippedCount = skippedCount,
+            freedBytes = freedBytes,
+            remainingGroups = remainingGroups
+        )
+    }
+
+    private fun isProtectedSubtree(pathLower: String): Boolean {
+        val trimmed = pathLower.trimEnd('/')
+        return trimmed.endsWith("/android/obb") ||
+            trimmed.endsWith(KS_ANDROID_DATA_SEGMENT) ||
+            trimmed.contains("$KS_ANDROID_DATA_SEGMENT/")
+    }
+
+    private fun isProtectedFilePath(pathLower: String): Boolean {
+        return pathLower.contains("/android/obb") ||
+            pathLower.contains(KS_ANDROID_DATA_SEGMENT) ||
+            pathLower.contains("/dcim/camera")
+    }
+
+    private fun isTempSubdir(dir: File): Boolean {
+        val nameLower = dir.name.lowercase(Locale.US)
+        val pathLower = dir.absolutePath.lowercase(Locale.US)
+        if (pathLower.contains(KS_ANDROID_DATA_SEGMENT) || pathLower.contains("/android/obb")) {
+            return false
+        }
+        if (nameLower == ".thumbnails") return true
+        val inUserRoot = pathLower.contains("/dcim/") ||
+            pathLower.contains("/pictures/") ||
+            pathLower.contains("/movies/") ||
+            pathLower.contains("/music/") ||
+            pathLower.contains("/documents/") ||
+            pathLower.contains("/download/")
+        if (inUserRoot) return false
+        return nameLower == "cache" ||
+            nameLower == "temp" ||
+            nameLower == "logs" ||
+            pathLower.contains("/.thumbnails/") ||
+            pathLower.contains("/cache/") ||
+            pathLower.contains("/temp/") ||
+            pathLower.contains("/logs/")
     }
 
     private fun isProtectedDirectory(dir: File, root: File?): Boolean {
-        if (root != null && dir.absolutePath == root.absolutePath) return true
-        val lower = dir.absolutePath.lowercase(Locale.US).trimEnd('/')
+        val path = dir.absolutePath
+        if (root != null && path == root.absolutePath) return true
+        val lower = path.lowercase(Locale.US).trimEnd('/')
+        if (lower == "/sdcard" || lower == "/storage/emulated/0") return true
+        if (lower.contains("/android/obb") || lower.contains(KS_ANDROID_DATA_SEGMENT)) {
+            return true
+        }
+        // Protect top-level user directories inside Pictures/Movies/Music/Documents/DCIM and /Android/data/<pkg>
+        val androidDataIdx = lower.indexOf("/android/data/")
+        if (androidDataIdx >= 0) {
+            val sub = lower.substring(androidDataIdx + "/android/data/".length)
+            if (!sub.contains('/')) return true
+        }
         for (suffix in protectedSuffixes) {
             if (lower.endsWith(suffix)) return true
         }

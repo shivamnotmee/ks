@@ -4,8 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 
 class KsPrefs(context: Context) {
+
+    private companion object {
+        private val statsLock = Any()
+    }
+
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("ks_prefs", Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences("ks_prefs", Context.MODE_PRIVATE)
 
     var edgeGesturesEnabled: Boolean
         get() = prefs.getBoolean("edge_gestures_enabled", true)
@@ -36,14 +41,17 @@ class KsPrefs(context: Context) {
         set(value) = prefs.edit().putBoolean("kb_double_space_period", value).apply()
 
     var totalBytesCleaned: Long
-        get() = prefs.getLong("total_bytes_cleaned", 0L)
-        set(value) = prefs.edit().putLong("total_bytes_cleaned", value).apply()
+        get() = synchronized(statsLock) { prefs.getLong("total_bytes_cleaned", 0L).coerceAtLeast(0L) }
+        set(value) = synchronized(statsLock) {
+            prefs.edit().putLong("total_bytes_cleaned", value.coerceAtLeast(0L)).apply()
+        }
 
     var lastCleanTimestamp: Long
-        get() = prefs.getLong("last_clean_ts", 0L)
-        set(value) = prefs.edit().putLong("last_clean_ts", value).apply()
+        get() = prefs.getLong("last_clean_ts", 0L).coerceAtLeast(0L)
+        set(value) = prefs.edit().putLong("last_clean_ts", value.coerceAtLeast(0L)).apply()
 
     var autoCacheAssistRequested: Boolean
         get() = prefs.getBoolean("auto_cache_assist", false)
         set(value) = prefs.edit().putBoolean("auto_cache_assist", value).apply()
 }
+

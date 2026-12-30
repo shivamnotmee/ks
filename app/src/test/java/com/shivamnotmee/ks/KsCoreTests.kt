@@ -123,4 +123,26 @@ class KsCoreTests {
         assertEquals(2, WallpaperPreset.entries.count { it.themeMode == KsThemeMode.WHITE })
         assertEquals(2, WallpaperPreset.entries.count { it.themeMode == KsThemeMode.CREAMY })
     }
+
+    @Test
+    fun pdfEditState_rotatesAnnotationsClockwise90() {
+        val state = PageEditState()
+        state.strokes.add(
+            InkStroke(
+                points = mutableListOf(NormalizedPoint(0.2f, 0.1f)),
+                color = 0xFF0A84FF.toInt(),
+                strokeWidthRatio = 0.005f,
+                isHighlighter = false
+            )
+        )
+        state.notes.add(PdfTextNote(0.2f, 0.1f, "Note", 0xFF0A84FF.toInt()))
+        state.rotateClockwise90()
+
+        assertEquals(90, state.rotationDegrees)
+        val rotatedPt = state.strokes.first().points.first()
+        assertEquals(0.9f, rotatedPt.x, 0.001f)
+        assertEquals(0.2f, rotatedPt.y, 0.001f)
+        assertEquals(0.9f, state.notes.first().xRatio, 0.001f)
+        assertEquals(0.2f, state.notes.first().yRatio, 0.001f)
+    }
 }

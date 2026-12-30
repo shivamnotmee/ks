@@ -18,6 +18,7 @@
 
         <!-- Header -->
         <LinearLayout
+            android:id="@+id/ccHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -25,6 +26,7 @@
             android:paddingBottom="14dp">
 
             <TextView
+                android:id="@+id/tvCcTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -46,6 +48,7 @@
 
         <!-- Connectivity + Quick Toggles Grid -->
         <LinearLayout
+            android:id="@+id/ccRow1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
@@ -91,6 +94,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/ccRow2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
@@ -138,6 +142,7 @@
 
         <!-- Brightness Slider -->
         <LinearLayout
+            android:id="@+id/ccBrightnessBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
@@ -148,6 +153,7 @@
             android:paddingVertical="10dp">
 
             <TextView
+                android:id="@+id/tvBrightnessIcon"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="☀"
@@ -166,6 +172,7 @@
 
         <!-- Media Volume Slider -->
         <LinearLayout
+            android:id="@+id/ccVolumeBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
@@ -176,6 +183,7 @@
             android:paddingVertical="10dp">
 
             <TextView
+                android:id="@+id/tvVolumeIcon"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="🔊"
@@ -194,6 +202,7 @@
 
         <!-- Quick Actions Row -->
         <LinearLayout
+            android:id="@+id/ccActionsRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"

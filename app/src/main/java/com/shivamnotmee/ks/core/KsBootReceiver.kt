@@ -11,13 +11,14 @@ class KsBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            val prefs = KsPrefs(context)
-            if (Settings.canDrawOverlays(context) &&
-                (prefs.topControlCenterEnabled || prefs.bottomPillEnabled || prefs.notchPillEnabled || prefs.edgeGesturesEnabled)
+            val appCtx = context.applicationContext ?: context
+            val prefs = KsPrefs(appCtx)
+            if (Settings.canDrawOverlays(appCtx) &&
+                (prefs.topControlCenterEnabled || prefs.bottomPillEnabled || prefs.edgeGesturesEnabled)
             ) {
                 try {
-                    val svc = Intent(context, KsEdgeOverlayService::class.java)
-                    ContextCompat.startForegroundService(context, svc)
+                    val svc = Intent(appCtx, KsEdgeOverlayService::class.java)
+                    ContextCompat.startForegroundService(appCtx, svc)
                 } catch (_: Exception) {
                     // OEM background restriction or Android 14 FGS restriction; service will start on launcher resume.
                 }
@@ -25,3 +26,4 @@ class KsBootReceiver : BroadcastReceiver() {
         }
     }
 }
+

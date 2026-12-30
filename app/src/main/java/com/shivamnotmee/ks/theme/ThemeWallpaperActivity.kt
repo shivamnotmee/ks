@@ -5,6 +5,7 @@ import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -15,14 +16,16 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.shivamnotmee.ks.controlcenter.KsEdgeOverlayService
 import com.shivamnotmee.ks.core.KsApplication
 import com.shivamnotmee.ks.core.KsTheme
 import com.shivamnotmee.ks.core.KsThemeMode
 import com.shivamnotmee.ks.core.ThemePalette
 import com.shivamnotmee.ks.databinding.ActivityThemeWallpaperBinding
 import com.shivamnotmee.ks.ui.LiquidGlassHelper
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 
 class ThemeWallpaperActivity : AppCompatActivity() {
 
@@ -32,12 +35,14 @@ class ThemeWallpaperActivity : AppCompatActivity() {
     private var selectedPreset: WallpaperPreset = WallpaperPreset.BLACK_AURORA
     private var useCustomPhoto: Boolean = false
     private var blurEnabled: Boolean = false
+    private var isApplyingWallpaper: Boolean = false
 
     private var currentPreviewBitmap: Bitmap? = null
     private val previewGeneration = AtomicInteger(0)
+    private val bgExecutor = Executors.newSingleThreadExecutor()
 
     private val presetCards = LinkedHashMap<WallpaperPreset, FrameLayout>()
-    private val presetLabels = LinkedHashMap<WallpaperPreset, TextView>()
+    private val presetImageViews = ArrayList<ImageView>()
     private val thumbnailBitmaps = ArrayList<Bitmap>()
 
     private val pickPhotoLauncher =
@@ -68,16 +73,32 @@ class ThemeWallpaperActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        previewGeneration.incrementAndGet()
+        bgExecutor.shutdownNow()
         binding.ivPreviewWallpaper.setImageDrawable(null)
         currentPreviewBitmap?.let {
             if (!it.isRecycled) it.recycle()
         }
         currentPreviewBitmap = null
+
+        for (iv in presetImageViews) {
+            iv.setImageDrawable(null)
+        }
+        presetImageViews.clear()
         for (bmp in thumbnailBitmaps) {
             if (!bmp.isRecycled) bmp.recycle()
         }
         thumbnailBitmaps.clear()
+        presetCards.clear()
+        super.onDestroy()
+    }
+
+    private fun runBg(task: () -> Unit) {
+        if (bgExecutor.isShutdown || isFinishing || isDestroyed) return
+        try {
+            bgExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+        }
     }
 
     private fun setupRoundedPreviewFrame() {
@@ -152,6 +173,7 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         }
 
         binding.btnApplyLauncher.setOnClickListener {
+            if (isApplyingWallpaper) return@setOnClickListener
             persistSelection()
             Toast.makeText(
                 this,
@@ -168,7 +190,11 @@ class ThemeWallpaperActivity : AppCompatActivity() {
 
     private fun onThemePillClicked(mode: KsThemeMode, view: View) {
         LiquidGlassHelper.springScale(view, 0.94f)
-        view.postDelayed({ LiquidGlassHelper.springScale(view, 1.0f) }, 110L)
+        view.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                LiquidGlassHelper.springScale(view, 1.0f)
+            }
+        }, 110L)
 
         selectedMode = mode
         if (!useCustomPhoto && selectedPreset.themeMode != mode) {
@@ -185,7 +211,14 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         val presets = WallpaperPreset.entries
         binding.wallpaperRowsContainer.removeAllViews()
         presetCards.clear()
-        presetLabels.clear()
+        for (iv in presetImageViews) {
+            iv.setImageDrawable(null)
+        }
+        presetImageViews.clear()
+        for (bmp in thumbnailBitmaps) {
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+        thumbnailBitmaps.clear()
 
         // 2 rows of 3 cards
         for (rowIdx in 0 until 2) {
@@ -225,12 +258,13 @@ class ThemeWallpaperActivity : AppCompatActivity() {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                 }
                 container.addView(iv)
+                presetImageViews.add(iv)
 
                 val badgeColor = if (preset.themeMode == KsThemeMode.BLACK) 0xCC0E0E14.toInt() else 0xD9FFFFFF.toInt()
                 val textColor = if (preset.themeMode == KsThemeMode.BLACK) 0xFFFFFFFF.toInt() else 0xFF1A1A1E.toInt()
                 val label = TextView(this).apply {
                     text = preset.title
-                    textSize = 10f
+                    textSize = 11f
                     paint.isFakeBoldText = true
                     gravity = Gravity.CENTER
                     setTextColor(textColor)
@@ -257,7 +291,11 @@ class ThemeWallpaperActivity : AppCompatActivity() {
 
                 container.setOnClickListener {
                     LiquidGlassHelper.springScale(it, 0.94f)
-                    it.postDelayed({ LiquidGlassHelper.springScale(it, 1.0f) }, 110L)
+                    it.postDelayed({
+                        if (!isFinishing && !isDestroyed) {
+                            LiquidGlassHelper.springScale(it, 1.0f)
+                        }
+                    }, 110L)
                     useCustomPhoto = false
                     selectedPreset = preset
                     selectedMode = preset.themeMode
@@ -267,11 +305,10 @@ class ThemeWallpaperActivity : AppCompatActivity() {
                 }
 
                 presetCards[preset] = container
-                presetLabels[preset] = label
                 row.addView(container)
 
-                // Render low-RAM thumbnail off UI thread
-                thread {
+                // Render low-RAM thumbnail sequentially off UI thread
+                runBg {
                     val thumb = WallpaperEngine.renderPresetBitmap(preset, 140, 230)
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
@@ -290,8 +327,9 @@ class ThemeWallpaperActivity : AppCompatActivity() {
     private fun onCustomPhotoPicked(uri: Uri) {
         binding.btnPickCustomPhoto.isEnabled = false
         binding.btnPickCustomPhoto.text = "Processing photo…"
-        thread {
-            val saved = WallpaperEngine.saveCustomPhotoFromUri(this, uri)
+        val appCtx = applicationContext
+        runBg {
+            val saved = WallpaperEngine.saveCustomPhotoFromUri(appCtx, uri)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 binding.btnPickCustomPhoto.isEnabled = true
@@ -313,10 +351,11 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         val presetSnapshot = selectedPreset
         val customSnapshot = useCustomPhoto
         val blurSnapshot = blurEnabled
+        val appCtx = applicationContext
 
-        thread {
+        runBg {
             val bmp = WallpaperEngine.loadActiveWallpaper(
-                context = this,
+                context = appCtx,
                 targetWidth = 300,
                 targetHeight = 460,
                 overridePreset = presetSnapshot,
@@ -349,6 +388,7 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         binding.tvStudioSubtitle.setTextColor(palette.textSecondary)
 
         KsTheme.styleGlassCard(binding.cardPreviewWrapper, palette)
+        KsTheme.styleGlassCard(binding.previewPhoneFrame, palette, radiusDp = 22f)
         KsTheme.styleGlassCard(binding.cardThemeSelector, palette)
         KsTheme.styleGlassCard(binding.cardWallpaperGallery, palette)
 
@@ -359,6 +399,11 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         binding.tvPreviewWidgetTime.setTextColor(palette.textPrimary)
         binding.tvPreviewWidgetSub.setTextColor(palette.textSecondary)
         binding.tvPreviewAppLabel.setTextColor(palette.textPrimary)
+        if (palette.isLight) {
+            binding.tvPreviewAppLabel.setShadowLayer(1.5f, 0f, 1f, 0x40FFFFFF)
+        } else {
+            binding.tvPreviewAppLabel.setShadowLayer(2f, 0f, 1f, 0x80000000.toInt())
+        }
         KsTheme.styleDock(binding.previewDock, palette, radiusDp = 14f)
 
         binding.tvPreviewCaption.setTextColor(palette.textSecondary)
@@ -372,9 +417,9 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         binding.btnPickCustomPhoto.setTextColor(palette.accentColor)
 
         KsTheme.stylePill(binding.btnClearCustomPhoto, palette)
-        binding.btnClearCustomPhoto.setTextColor(palette.textSecondary)
+        binding.btnClearCustomPhoto.setTextColor(palette.textPrimary)
 
-        binding.swSoftBlur.setTextColor(palette.textPrimary)
+        KsTheme.styleSwitch(binding.swSoftBlur, palette)
         binding.tvBlurHint.setTextColor(palette.textSecondary)
 
         KsTheme.stylePill(
@@ -456,33 +501,42 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         KsTheme.setWallpaperBlurEnabled(this, blurEnabled)
         KsTheme.setLauncherWallpaperEnabled(this, true)
         KsTheme.bumpWallpaperVersion(this)
-        (application as? KsApplication)?.purgeOwnDiskCache()
+        (application as? KsApplication)?.purgeOwnDiskCacheAsync()
+        if (Settings.canDrawOverlays(this)) {
+            KsEdgeOverlayService.refreshOverlays(this)
+        }
     }
 
     private fun applyPhoneSystemWallpaper() {
+        if (isApplyingWallpaper) return
+        isApplyingWallpaper = true
         persistSelection()
+        binding.btnApplyLauncher.isEnabled = false
         binding.btnSetPhoneWallpaper.isEnabled = false
         binding.btnSetPhoneWallpaper.text = "Applying Phone Wallpaper…"
 
         val presetSnapshot = selectedPreset
         val customSnapshot = useCustomPhoto
         val blurSnapshot = blurEnabled
+        val appCtx = applicationContext
 
-        thread {
+        runBg {
             val fullBitmap = WallpaperEngine.loadActiveWallpaper(
-                context = this,
+                context = appCtx,
                 targetWidth = WallpaperEngine.MAX_WIDTH,
                 targetHeight = WallpaperEngine.MAX_HEIGHT,
                 overridePreset = presetSnapshot,
                 overrideUseCustom = customSnapshot,
                 overrideBlur = blurSnapshot
             )
-            val result = WallpaperEngine.applyToSystemWallpaper(this, fullBitmap)
+            val result = WallpaperEngine.applyToSystemWallpaper(appCtx, fullBitmap)
             if (!fullBitmap.isRecycled) {
                 fullBitmap.recycle()
             }
             runOnUiThread {
+                isApplyingWallpaper = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                binding.btnApplyLauncher.isEnabled = true
                 binding.btnSetPhoneWallpaper.isEnabled = true
                 binding.btnSetPhoneWallpaper.text = "Set as Phone Wallpaper"
                 if (result.isSuccess) {

@@ -30,26 +30,34 @@ object FormatUtils {
      */
     fun classifyJunkFile(name: String, pathLower: String, sizeBytes: Long): JunkCategory? {
         val lower = name.lowercase(Locale.US)
-        if (pathLower.contains("/android/obb") || pathLower.contains("/dcim/camera")) {
+        if (pathLower.contains("/android/obb") ||
+            pathLower.contains("/android/data/com.shivamnotmee.ks") ||
+            pathLower.contains("/dcim/camera")
+        ) {
             return null
         }
         if (pathLower.contains("/.thumbnails/")) {
             return JunkCategory.THUMBNAILS
         }
+        val isUserCriticalRoot = pathLower.contains("/dcim/") ||
+            pathLower.contains("/pictures/") ||
+            pathLower.contains("/movies/") ||
+            pathLower.contains("/music/") ||
+            pathLower.contains("/documents/") ||
+            pathLower.contains("/download/")
         if (lower.endsWith(".tmp") ||
             lower.endsWith(".temp") ||
-            lower.endsWith(".log") ||
-            lower.endsWith(".bak") ||
             lower.endsWith(".chk") ||
             lower.endsWith(".dmp") ||
             lower == "thumbs.db" ||
-            lower == ".ds_store"
+            lower == ".ds_store" ||
+            ((lower.endsWith(".log") || lower.endsWith(".bak")) &&
+                (!isUserCriticalRoot || pathLower.contains("/download/")))
         ) {
             return JunkCategory.TEMP_LOGS
         }
-        if ((pathLower.contains("/cache/") || pathLower.contains("/temp/") || pathLower.contains("/logs/")) &&
-            !pathLower.contains("/dcim/") &&
-            !pathLower.contains("/documents/")
+        if (!isUserCriticalRoot &&
+            (pathLower.contains("/cache/") || pathLower.contains("/temp/") || pathLower.contains("/logs/"))
         ) {
             return JunkCategory.APP_TEMP_DIRS
         }

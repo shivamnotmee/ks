@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -16,6 +17,7 @@ import com.shivamnotmee.ks.core.KsTheme
 import com.shivamnotmee.ks.core.KsThemeMode
 import com.shivamnotmee.ks.core.ThemePalette
 import com.shivamnotmee.ks.ui.LiquidGlassHelper
+import kotlin.math.abs
 
 class AppGridAdapter(
     private val context: Context,
@@ -37,6 +39,11 @@ class AppGridAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val entry = items[position]
+        LiquidGlassHelper.cancelSprings(holder.itemView)
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
+        holder.itemView.contentDescription = entry.label
+
         holder.label.text = entry.label
         holder.label.setTextColor(palette.textPrimary)
         if (palette.isLight) {
@@ -46,13 +53,52 @@ class AppGridAdapter(
         }
         holder.icon.setImageBitmap(LauncherAppRepository.getSquircleIcon(context, entry, iconSizePx))
         holder.itemView.setOnClickListener { onAppClick(entry) }
+
+        val touchSlop = ViewConfiguration.get(holder.itemView.context).scaledTouchSlop.toFloat()
+        var downX = 0f
+        var downY = 0f
+        var movedOut = false
         holder.itemView.setOnTouchListener { v, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> LiquidGlassHelper.springScale(v, 0.90f)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> LiquidGlassHelper.springScale(v, 1.0f)
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    movedOut = false
+                    LiquidGlassHelper.springScale(v, 0.90f)
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!movedOut && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) {
+                        movedOut = true
+                        LiquidGlassHelper.springScale(v, 1.0f)
+                    }
+                    false
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    movedOut = true
+                    LiquidGlassHelper.springScale(v, 1.0f)
+                    false
+                }
+                MotionEvent.ACTION_UP -> {
+                    LiquidGlassHelper.springScale(v, 1.0f)
+                    if (!movedOut) {
+                        v.isPressed = false
+                        v.performClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
             }
-            false
         }
+    }
+
+    override fun onViewRecycled(holder: VH) {
+        LiquidGlassHelper.cancelSprings(holder.itemView)
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
+        super.onViewRecycled(holder)
     }
 
     override fun getItemCount(): Int = items.size
@@ -78,7 +124,7 @@ class HomePagerAdapter(
     fun updatePalette(newPalette: ThemePalette) {
         if (palette == newPalette) return
         palette = newPalette
-        notifyDataSetChanged()
+        notifyItemRangeChanged(0, itemCount)
     }
 
     override fun getItemCount(): Int = pages.size + 1
@@ -87,21 +133,29 @@ class HomePagerAdapter(
         if (position == pages.size) TYPE_LIBRARY else TYPE_GRID
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val d = parent.resources.displayMetrics.density
         return if (viewType == TYPE_GRID) {
+            val hPad = (12f * d).toInt()
+            val vPad = (4f * d).toInt()
             val rv = RecyclerView(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 layoutManager = GridLayoutManager(parent.context, 4)
-                setPadding(24, 8, 24, 8)
+                setPadding(hPad, vPad, hPad, vPad)
+                clipToPadding = false
                 overScrollMode = View.OVER_SCROLL_NEVER
+                itemAnimator = null
             }
             GridVH(rv)
         } else {
+            val hPad = (16f * d).toInt()
+            val topPad = (6f * d).toInt()
+            val bottomPad = (16f * d).toInt()
             val container = LinearLayout(parent.context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 12, 32, 24)
+                setPadding(hPad, topPad, hPad, bottomPad)
             }
             val scroll = ScrollView(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(
@@ -116,30 +170,33 @@ class HomePagerAdapter(
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val d = context.resources.displayMetrics.density
         if (holder is GridVH) {
             holder.recycler.adapter = AppGridAdapter(context, pages[position], iconSizePx, palette, onAppClick)
         } else if (holder is LibraryVH) {
             holder.container.removeAllViews()
             val title = TextView(context).apply {
-                text = "App Library"
+                text = context.getString(R.string.app_library_title)
                 setTextColor(palette.textPrimary)
                 textSize = 20f
-                setPadding(8, 0, 8, 18)
+                setPadding((4f * d).toInt(), 0, (4f * d).toInt(), (10f * d).toInt())
                 paint.isFakeBoldText = true
             }
             holder.container.addView(title)
 
-            val grouped = allApps.groupBy { it.category }
+            val grouped = allApps.groupBy { it.category }.toSortedMap()
             for ((cat, apps) in grouped) {
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     KsTheme.styleGlassCard(this, palette)
-                    setPadding(20, 16, 20, 16)
+                    val cardPadH = (10f * d).toInt()
+                    val cardPadV = (8f * d).toInt()
+                    setPadding(cardPadH, cardPadV, cardPadH, cardPadV)
                     val lp = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     )
-                    lp.bottomMargin = 18
+                    lp.bottomMargin = (10f * d).toInt()
                     layoutParams = lp
                 }
                 val catTv = TextView(context).apply {
@@ -147,11 +204,13 @@ class HomePagerAdapter(
                     setTextColor(palette.textSecondary)
                     textSize = 13f
                     paint.isFakeBoldText = true
-                    setPadding(8, 0, 8, 10)
+                    setPadding((4f * d).toInt(), 0, (4f * d).toInt(), (6f * d).toInt())
                 }
                 val grid = RecyclerView(context).apply {
                     layoutManager = GridLayoutManager(context, 4)
                     isNestedScrollingEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    itemAnimator = null
                     adapter = AppGridAdapter(context, apps, iconSizePx, palette, onAppClick)
                 }
                 card.addView(catTv)

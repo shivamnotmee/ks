@@ -138,12 +138,62 @@ object KeyboardLayoutEngine {
     }
 
     fun hitTest(keys: List<KeyRect>, x: Float, y: Float): KeyRect? {
+        if (keys.isEmpty() || !x.isFinite() || !y.isFinite()) return null
+        var rowHeight = 0f
         for (i in 0 until keys.size) {
             val k = keys[i]
+            if (rowHeight <= 0f) {
+                rowHeight = (k.bottom - k.top).coerceAtLeast(1f)
+            }
             if (x >= k.left && x <= k.right && y >= k.top && y <= k.bottom) {
                 return k
             }
         }
-        return null
+
+        // Snap to nearest key within the same row across inter-key gaps or edge margins
+        val maxHorizSnap = rowHeight * 0.75f
+        var bestSameRow: KeyRect? = null
+        var bestSameRowDx = Float.MAX_VALUE
+        for (i in 0 until keys.size) {
+            val k = keys[i]
+            if (y >= k.top && y <= k.bottom) {
+                val dx = when {
+                    x < k.left -> k.left - x
+                    x > k.right -> x - k.right
+                    else -> 0f
+                }
+                if (dx <= maxHorizSnap && dx < bestSameRowDx) {
+                    bestSameRowDx = dx
+                    bestSameRow = k
+                }
+            }
+        }
+        if (bestSameRow != null) return bestSameRow
+
+        // Snap across small vertical gaps between rows or top/bottom row edges
+        val maxVertSnap = rowHeight * 0.6f
+        var bestAny: KeyRect? = null
+        var bestDistSq = Float.MAX_VALUE
+        for (i in 0 until keys.size) {
+            val k = keys[i]
+            val dx = when {
+                x < k.left -> k.left - x
+                x > k.right -> x - k.right
+                else -> 0f
+            }
+            val dy = when {
+                y < k.top -> k.top - y
+                y > k.bottom -> y - k.bottom
+                else -> 0f
+            }
+            if (dx <= maxHorizSnap && dy <= maxVertSnap) {
+                val distSq = dx * dx + dy * dy
+                if (distSq < bestDistSq) {
+                    bestDistSq = distSq
+                    bestAny = k
+                }
+            }
+        }
+        return bestAny
     }
 }

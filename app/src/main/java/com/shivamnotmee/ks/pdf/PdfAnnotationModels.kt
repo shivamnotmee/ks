@@ -36,6 +36,27 @@ data class PageEditState(
     val notes: MutableList<PdfTextNote> = mutableListOf(),
     val undoOrder: MutableList<Boolean> = mutableListOf() // true=stroke, false=note
 ) {
+    fun rotateClockwise90() {
+        rotationDegrees = (rotationDegrees + 90) % 360
+        for (i in strokes.indices) {
+            val pts = strokes[i].points
+            for (j in pts.indices) {
+                val p = pts[j]
+                pts[j] = NormalizedPoint(
+                    x = (1f - p.y).coerceIn(0f, 1f),
+                    y = p.x.coerceIn(0f, 1f)
+                )
+            }
+        }
+        for (i in notes.indices) {
+            val n = notes[i]
+            notes[i] = n.copy(
+                xRatio = (1f - n.yRatio).coerceIn(0f, 1f),
+                yRatio = n.xRatio.coerceIn(0f, 1f)
+            )
+        }
+    }
+
     fun undoLast(): Boolean {
         val last = undoOrder.removeLastOrNull() ?: return false
         if (last) {

@@ -1,5 +1,6 @@
 package com.shivamnotmee.ks.theme
 
+import android.annotation.SuppressLint
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -15,7 +16,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.media.ExifInterface
 import android.net.Uri
-import android.os.Build
 import com.shivamnotmee.ks.core.KsTheme
 import com.shivamnotmee.ks.core.KsThemeMode
 import java.io.File
@@ -94,6 +94,7 @@ object WallpaperEngine {
     const val MAX_WIDTH = 720
     const val MAX_HEIGHT = 1520
     private const val CUSTOM_FILE_NAME = "ks_wallpaper_custom.jpg"
+    private const val CUSTOM_TMP_FILE_NAME = "ks_wallpaper_custom.tmp"
 
     fun customWallpaperFile(context: Context): File =
         File(context.filesDir, CUSTOM_FILE_NAME)
@@ -128,23 +129,28 @@ object WallpaperEngine {
         val h = targetHeight.coerceIn(64, MAX_HEIGHT)
         val useCustom = overrideUseCustom ?: KsTheme.isCustomWallpaperEnabled(context)
         val blur = overrideBlur ?: KsTheme.isWallpaperBlurEnabled(context)
+        val fallbackPreset = overridePreset
+            ?: WallpaperPreset.fromName(KsTheme.getWallpaperPresetName(context))
 
-        val baseBitmap = if (useCustom && hasCustomWallpaper(context)) {
-            decodeCustomFile(context, w, h) ?: renderPresetBitmap(
-                overridePreset ?: WallpaperPreset.fromName(KsTheme.getWallpaperPresetName(context)),
-                w,
-                h
+        val baseBitmap = try {
+            if (useCustom && hasCustomWallpaper(context)) {
+                decodeCustomFile(context, w, h) ?: renderPresetBitmap(fallbackPreset, w, h)
+            } else {
+                renderPresetBitmap(fallbackPreset, w, h)
+            }
+        } catch (_: OutOfMemoryError) {
+            renderPresetBitmap(
+                fallbackPreset,
+                (w / 2).coerceAtLeast(64),
+                (h / 2).coerceAtLeast(64),
+                Bitmap.Config.RGB_565
             )
-        } else {
-            val preset = overridePreset
-                ?: WallpaperPreset.fromName(KsTheme.getWallpaperPresetName(context))
-            renderPresetBitmap(preset, w, h)
         }
 
         if (!blur) return baseBitmap
 
         val blurred = fastSoftBlur(baseBitmap, radius = 18)
-        if (blurred !== baseBitmap) {
+        if (blurred !== baseBitmap && !baseBitmap.isRecycled) {
             baseBitmap.recycle()
         }
         return blurred
@@ -153,17 +159,23 @@ object WallpaperEngine {
     /**
      * Renders an iOS-styled procedural wallpaper natively on Canvas with smooth gradients & soft bokeh.
      */
+    @JvmOverloads
     fun renderPresetBitmap(
         preset: WallpaperPreset,
         targetWidth: Int = MAX_WIDTH,
-        targetHeight: Int = MAX_HEIGHT
+        targetHeight: Int = MAX_HEIGHT,
+        config: Bitmap.Config = Bitmap.Config.ARGB_8888
     ): Bitmap {
         val w = targetWidth.coerceIn(64, MAX_WIDTH)
         val h = targetHeight.coerceIn(64, MAX_HEIGHT)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = try {
+            Bitmap.createBitmap(w, h, config)
+        } catch (_: OutOfMemoryError) {
+            Bitmap.createBitmap((w / 2).coerceAtLeast(64), (h / 2).coerceAtLeast(64), Bitmap.Config.RGB_565)
+        }
         val canvas = Canvas(out)
-        val wf = w.toFloat()
-        val hf = h.toFloat()
+        val wf = out.width.toFloat()
+        val hf = out.height.toFloat()
 
         when (preset) {
             WallpaperPreset.BLACK_AURORA -> drawBlackAurora(canvas, wf, hf)
@@ -177,14 +189,17 @@ object WallpaperEngine {
     }
 
     /**
-     * Safely decodes a user photo URI using BitmapFactory.Options.inSampleSize, applies EXIF orientation,
-     * center-crops to <= 720x1520, and overwrites the single internal wallpaper file (zero temp bloat).
+     * Safely decodes a user photo URI using BitmapFactory.Options.inSampleSize + RGB_565 + OOM retry,
+     * applies EXIF orientation, center-crops to <= 720x1520, and atomically overwrites the single
+     * internal wallpaper file (zero temp bloat).
      */
     fun saveCustomPhotoFromUri(context: Context, uri: Uri): Boolean {
-        val resolver = context.contentResolver
+        val appCtx = context.applicationContext
+        val resolver = appCtx.contentResolver
         var decoded: Bitmap? = null
         var oriented: Bitmap? = null
         var cropped: Bitmap? = null
+        val tmpDest = File(appCtx.filesDir, CUSTOM_TMP_FILE_NAME)
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { stream ->
@@ -193,46 +208,102 @@ object WallpaperEngine {
 
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
 
-            val rotationDeg = readExifRotation(context, uri)
-            val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_WIDTH, MAX_HEIGHT)
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
+            val exifOrientation = readExifOrientation(appCtx, uri)
+            val swapsAxes = exifOrientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+                exifOrientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+                exifOrientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+                exifOrientation == ExifInterface.ORIENTATION_TRANSVERSE
+            val effectiveW = if (swapsAxes) bounds.outHeight else bounds.outWidth
+            val effectiveH = if (swapsAxes) bounds.outWidth else bounds.outHeight
 
-            decoded = resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return false
+            var sampleSize = calculateInSampleSize(effectiveW, effectiveH, MAX_WIDTH, MAX_HEIGHT)
+            decoded = decodeUriWithRetry(resolver, uri, sampleSize) ?: return false
 
-            oriented = if (rotationDeg != 0) {
-                val matrix = Matrix().apply { postRotate(rotationDeg.toFloat()) }
-                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            val matrix = buildExifMatrix(exifOrientation)
+            oriented = if (matrix != null) {
+                try {
+                    Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                } catch (_: OutOfMemoryError) {
+                    decoded.recycle()
+                    decoded = null
+                    sampleSize *= 2
+                    decoded = decodeUriWithRetry(resolver, uri, sampleSize) ?: return false
+                    Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                }
             } else {
                 decoded
             }
 
-            cropped = centerCropToMax(oriented, MAX_WIDTH, MAX_HEIGHT)
-
-            val dest = customWallpaperFile(context)
-            FileOutputStream(dest, false).use { fos ->
-                cropped.compress(Bitmap.CompressFormat.JPEG, 90, fos)
-                fos.flush()
+            if (oriented !== decoded) {
+                decoded.recycle()
+                decoded = null
             }
 
-            KsTheme.setCustomWallpaperEnabled(context, true)
-            KsTheme.bumpWallpaperVersion(context)
+            cropped = centerCropToMax(oriented, MAX_WIDTH, MAX_HEIGHT)
+            if (cropped !== oriented) {
+                oriented.recycle()
+                oriented = null
+            }
+            if (cropped !== decoded && decoded != null) {
+                decoded.recycle()
+                decoded = null
+            }
+
+            FileOutputStream(tmpDest, false).use { fos ->
+                val ok = cropped.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                fos.flush()
+                if (!ok) return false
+            }
+
+            val dest = customWallpaperFile(appCtx)
+            if (dest.exists()) dest.delete()
+            if (!tmpDest.renameTo(dest)) {
+                tmpDest.copyTo(dest, overwrite = true)
+                tmpDest.delete()
+            }
+
+            KsTheme.setCustomWallpaperEnabled(appCtx, true)
+            KsTheme.bumpWallpaperVersion(appCtx)
             true
         } catch (_: Throwable) {
             false
         } finally {
-            if (cropped != null && cropped !== oriented && cropped !== decoded) {
+            if (tmpDest.exists()) {
+                tmpDest.delete()
+            }
+            if (cropped != null && cropped !== oriented && cropped !== decoded && !cropped.isRecycled) {
                 cropped.recycle()
             }
-            if (oriented != null && oriented !== decoded) {
+            if (oriented != null && oriented !== decoded && !oriented.isRecycled) {
                 oriented.recycle()
             }
-            decoded?.recycle()
+            if (decoded != null && !decoded.isRecycled) {
+                decoded.recycle()
+            }
         }
+    }
+
+    private fun decodeUriWithRetry(
+        resolver: android.content.ContentResolver,
+        uri: Uri,
+        initialSampleSize: Int
+    ): Bitmap? {
+        var sample = initialSampleSize.coerceAtLeast(1)
+        repeat(3) {
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            try {
+                val bmp = resolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+                if (bmp != null) return bmp
+            } catch (_: OutOfMemoryError) {
+                sample *= 2
+            }
+        }
+        return null
     }
 
     /**
@@ -241,11 +312,7 @@ object WallpaperEngine {
     fun applyToSystemWallpaper(context: Context, bitmap: Bitmap): Result<Unit> {
         return try {
             val wm = WallpaperManager.getInstance(context.applicationContext)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
-            } else {
-                wm.setBitmap(bitmap)
-            }
+            wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(t)
@@ -262,36 +329,67 @@ object WallpaperEngine {
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, targetW, targetH)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+            var sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, targetW, targetH)
+            repeat(2) {
+                try {
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    raw = BitmapFactory.decodeFile(file.absolutePath, opts)
+                    if (raw != null) return@repeat
+                } catch (_: OutOfMemoryError) {
+                    raw?.recycle()
+                    raw = null
+                    sample *= 2
+                }
             }
-            raw = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
-            val fitted = centerCropToMax(raw, targetW, targetH)
-            if (fitted !== raw) {
-                raw.recycle()
+            val decoded = raw ?: return null
+            val fitted = centerCropToMax(decoded, targetW, targetH)
+            if (fitted !== decoded && !decoded.isRecycled) {
+                decoded.recycle()
             }
+            raw = null
             fitted
         } catch (_: Throwable) {
-            raw?.recycle()
+            raw?.let { if (!it.isRecycled) it.recycle() }
             null
         }
     }
 
-    private fun readExifRotation(context: Context, uri: Uri): Int {
+    @SuppressLint("ExifInterface")
+    private fun readExifOrientation(context: Context, uri: Uri): Int {
         return try {
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                val exif = ExifInterface(stream)
-                when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                    ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                    ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                    ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                    else -> 0
-                }
-            } ?: 0
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
         } catch (_: Throwable) {
-            0
+            ExifInterface.ORIENTATION_NORMAL
         }
+    }
+
+    private fun buildExifMatrix(orientation: Int): Matrix? {
+        val m = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                m.postRotate(90f)
+                m.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                m.postRotate(270f)
+                m.postScale(-1f, 1f)
+            }
+            else -> return null
+        }
+        return m
     }
 
     private fun calculateInSampleSize(srcW: Int, srcH: Int, reqW: Int, reqH: Int): Int {
@@ -303,12 +401,18 @@ object WallpaperEngine {
                 inSampleSize *= 2
             }
         }
+        // Guard against ultra-wide panoramas or 48MP photos where one axis is smaller than reqH
+        val maxDecodeDim = max(reqW, reqH) * 2
+        while ((srcW / inSampleSize) > maxDecodeDim || (srcH / inSampleSize) > maxDecodeDim) {
+            inSampleSize *= 2
+        }
         return inSampleSize.coerceAtLeast(1)
     }
 
     private fun centerCropToMax(src: Bitmap, targetW: Int, targetH: Int): Bitmap {
         if (src.width == targetW && src.height == targetH) return src
-        val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val cfg = if (src.config == Bitmap.Config.RGB_565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        val out = Bitmap.createBitmap(targetW, targetH, cfg)
         val canvas = Canvas(out)
         val scale = max(targetW.toFloat() / src.width.toFloat(), targetH.toFloat() / src.height.toFloat())
         val scaledW = src.width * scale
@@ -539,24 +643,38 @@ object WallpaperEngine {
     }
 
     /**
-     * Fast low-RAM StackBlur: downscales to max 320px width, runs integer StackBlur, then scales smoothly back.
+     * Fast low-RAM StackBlur: downscales to max 280px width, runs integer StackBlur, then scales smoothly back.
      */
     fun fastSoftBlur(src: Bitmap, radius: Int = 18): Bitmap {
         val w = src.width
         val h = src.height
-        if (w < 4 || h < 4 || radius < 1) return src
+        if (w < 4 || h < 4 || radius < 1 || src.isRecycled) return src
 
         val targetBlurW = min(w, 280)
         val scale = targetBlurW.toFloat() / w.toFloat()
         val targetBlurH = (h * scale).roundToInt().coerceAtLeast(4)
 
-        val small = Bitmap.createScaledBitmap(src, targetBlurW, targetBlurH, true)
-        stackBlurInPlace(small, radius.coerceIn(2, 32))
-        val out = Bitmap.createScaledBitmap(small, w, h, true)
-        if (small !== out) {
-            small.recycle()
+        var small: Bitmap? = null
+        return try {
+            val scaled = Bitmap.createScaledBitmap(src, targetBlurW, targetBlurH, true)
+            val workBitmap: Bitmap = if (scaled === src || !scaled.isMutable) {
+                val mutableCopy = scaled.copy(Bitmap.Config.ARGB_8888, true)
+                if (scaled !== src && !scaled.isRecycled) scaled.recycle()
+                mutableCopy
+            } else {
+                scaled
+            }
+            small = workBitmap
+            stackBlurInPlace(workBitmap, radius.coerceIn(2, 32))
+            val out = Bitmap.createScaledBitmap(workBitmap, w, h, true)
+            if (out !== workBitmap && workBitmap !== src && !workBitmap.isRecycled) {
+                workBitmap.recycle()
+            }
+            out
+        } catch (_: OutOfMemoryError) {
+            small?.let { if (it !== src && !it.isRecycled) it.recycle() }
+            src
         }
-        return out
     }
 
     private fun stackBlurInPlace(bitmap: Bitmap, radius: Int) {

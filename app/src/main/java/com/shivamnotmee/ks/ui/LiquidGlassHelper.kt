@@ -13,6 +13,7 @@ import android.view.View
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -20,40 +21,60 @@ import java.util.WeakHashMap
  */
 object LiquidGlassHelper {
 
-    private val activeScaleX = WeakHashMap<View, SpringAnimation>()
-    private val activeScaleY = WeakHashMap<View, SpringAnimation>()
-    private val activeTranslateY = WeakHashMap<View, SpringAnimation>()
+    private val activeScaleX = WeakHashMap<View, WeakReference<SpringAnimation>>()
+    private val activeScaleY = WeakHashMap<View, WeakReference<SpringAnimation>>()
+    private val activeTranslateY = WeakHashMap<View, WeakReference<SpringAnimation>>()
 
     fun springScale(view: View, targetScale: Float) {
-        val sx = activeScaleX.getOrPut(view) {
-            SpringAnimation(view, DynamicAnimation.SCALE_X, targetScale).apply {
-                spring.dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
-                spring.stiffness = SpringForce.STIFFNESS_MEDIUM
-            }
-        }
-        val sy = activeScaleY.getOrPut(view) {
-            SpringAnimation(view, DynamicAnimation.SCALE_Y, targetScale).apply {
-                spring.dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
-                spring.stiffness = SpringForce.STIFFNESS_MEDIUM
-            }
-        }
+        val sx = getOrCreateScale(activeScaleX, view, DynamicAnimation.SCALE_X, targetScale)
+        val sy = getOrCreateScale(activeScaleY, view, DynamicAnimation.SCALE_Y, targetScale)
         sx.animateToFinalPosition(targetScale)
         sy.animateToFinalPosition(targetScale)
     }
 
+    private fun getOrCreateScale(
+        map: WeakHashMap<View, WeakReference<SpringAnimation>>,
+        view: View,
+        property: DynamicAnimation.ViewProperty,
+        initialTarget: Float
+    ): SpringAnimation {
+        map[view]?.get()?.let { existing ->
+            if (existing.isRunning) return existing
+        }
+        val anim = SpringAnimation(view, property, initialTarget).apply {
+            spring.dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
+            spring.stiffness = SpringForce.STIFFNESS_MEDIUM
+            addEndListener { animation, _, _, _ ->
+                if (map[view]?.get() === animation) {
+                    map.remove(view)
+                }
+            }
+        }
+        map[view] = WeakReference(anim)
+        return anim
+    }
+
+    fun cancelSprings(view: View) {
+        activeScaleX.remove(view)?.get()?.cancel()
+        activeScaleY.remove(view)?.get()?.cancel()
+        activeTranslateY.remove(view)?.get()?.cancel()
+    }
+
     fun springTranslateY(view: View, targetY: Float, onEnd: (() -> Unit)? = null) {
-        activeTranslateY.remove(view)?.cancel()
+        activeTranslateY.remove(view)?.get()?.cancel()
         val anim = SpringAnimation(view, DynamicAnimation.TRANSLATION_Y, targetY).apply {
             spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
             spring.stiffness = SpringForce.STIFFNESS_MEDIUM
-            addEndListener { _, canceled, _, _ ->
-                activeTranslateY.remove(view)
+            addEndListener { animation, canceled, _, _ ->
+                if (activeTranslateY[view]?.get() === animation) {
+                    activeTranslateY.remove(view)
+                }
                 if (!canceled) {
                     onEnd?.invoke()
                 }
             }
         }
-        activeTranslateY[view] = anim
+        activeTranslateY[view] = WeakReference(anim)
         anim.start()
     }
 
@@ -73,14 +94,22 @@ object LiquidGlassHelper {
         canvas.save()
         canvas.clipPath(path)
 
-        if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled) {
+        if (drawable is BitmapDrawable &&
+            drawable.bitmap != null &&
+            !drawable.bitmap.isRecycled &&
+            drawable.bitmap.config != Bitmap.Config.HARDWARE
+        ) {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             canvas.drawBitmap(drawable.bitmap, null, rect, paint)
         } else {
             val oldBounds = Rect(drawable.bounds)
-            drawable.setBounds(0, 0, s, s)
-            drawable.draw(canvas)
-            drawable.bounds = oldBounds
+            try {
+                drawable.setBounds(0, 0, s, s)
+                drawable.draw(canvas)
+            } catch (_: Throwable) {
+            } finally {
+                drawable.bounds = oldBounds
+            }
         }
         canvas.restore()
 

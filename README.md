@@ -1,11 +1,11 @@
 # KS — Ultra-Light Cache-Free iOS Suite for Vivo 1820 (Android 8.1+)
 
-**KS v1.1.0** is a single, **~697 KB**, zero-bloat, cache-free native Android APK engineered for low-RAM devices like the **Vivo 1820 (Vivo Y91i / Y91C, Android 8.1 Oreo, 2 GB RAM, 32 GB storage)**.
+**KS v1.2.0** is a single, **~734 KB**, zero-bloat, cache-free native Android APK engineered for low-RAM devices like the **Vivo 1820 (Vivo Y91i / Y91C, Android 8.1 Oreo, 2 GB RAM, 32 GB storage)**.
 
 ## One-Click Download & Install (On Your Phone)
-👉 **[Download KS-v1.1.0.apk (Direct 1-Click Install)](https://github.com/shivamnotmee/ks/releases/latest/download/KS-v1.1.0.apk)**
+👉 **[Download KS-v1.2.0.apk (Direct 1-Click Install)](https://github.com/shivamnotmee/ks/releases/latest/download/KS-v1.2.0.apk)**
 
-1. Tap the link above on your **Vivo 1820** to download `KS-v1.1.0.apk`.
+1. Tap the link above on your **Vivo 1820** to download `KS-v1.2.0.apk`.
 2. Tap the downloaded file → allow **Install unknown apps** if asked → tap **Install**.
 3. Open **KS Setup** to enable Default Home, Top Control Center, iOS Gestures, and KS iOS Keyboard.
 

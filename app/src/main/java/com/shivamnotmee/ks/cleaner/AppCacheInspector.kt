@@ -31,9 +31,9 @@ object AppCacheInspector {
 
     fun getDeviceHealth(context: Context): DeviceHealthSnapshot {
         val appCtx = context.applicationContext
-        val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(memInfo)
+        am?.getMemoryInfo(memInfo)
 
         var totalStorage = 0L
         var freeStorage = 0L
@@ -53,7 +53,7 @@ object AppCacheInspector {
 
     fun hasUsageStatsPermission(context: Context): Boolean {
         val appCtx = context.applicationContext
-        val appOps = appCtx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val appOps = appCtx.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             appOps.unsafeCheckOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
@@ -75,7 +75,8 @@ object AppCacheInspector {
         val appCtx = context.applicationContext
         if (!hasUsageStatsPermission(appCtx)) return emptyList()
         val pm = appCtx.packageManager
-        val statsManager = appCtx.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+        val statsManager = appCtx.getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
+            ?: return emptyList()
         val storageUuid: UUID = StorageManager.UUID_DEFAULT
         val userHandle = Process.myUserHandle()
         val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

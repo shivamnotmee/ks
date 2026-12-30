@@ -24,9 +24,11 @@ class KsKeyboardView(
     private var capsLock = false
     private var keyRects: List<KeyRect> = emptyList()
     private var activeKey: KeyRect? = null
+    private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var downX = 0f
     private var spaceSlideAccum = 0f
     private var slidingSpace = false
+    private var lastShiftTapElapsedMs = 0L
 
     private var density = resources.displayMetrics.density
     private var keyRadius = 7f * density
@@ -107,6 +109,7 @@ class KsKeyboardView(
         repeatHandler.removeCallbacksAndMessages(null)
         val hadActive = activeKey != null || slidingSpace
         activeKey = null
+        activePointerId = MotionEvent.INVALID_POINTER_ID
         slidingSpace = false
         spaceSlideAccum = 0f
         if (hadActive) {
@@ -120,12 +123,34 @@ class KsKeyboardView(
         invalidate()
     }
 
-    fun enableAutoShiftAfterSentence() {
-        if (layer == KeyboardLayer.ALPHA && !capsLock && !shiftOn) {
-            shiftOn = true
+    fun resetForNewInput(initialLayer: KeyboardLayer = KeyboardLayer.ALPHA, initialShift: Boolean = false) {
+        repeatHandler.removeCallbacksAndMessages(null)
+        activeKey = null
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        slidingSpace = false
+        spaceSlideAccum = 0f
+        lastShiftTapElapsedMs = 0L
+        layer = initialLayer
+        capsLock = false
+        shiftOn = initialLayer == KeyboardLayer.ALPHA && initialShift
+        rebuildLayout()
+        invalidate()
+    }
+
+    fun setShiftEnabled(enabled: Boolean) {
+        if (layer != KeyboardLayer.ALPHA || capsLock) return
+        if (shiftOn != enabled) {
+            shiftOn = enabled
+            if (!enabled) {
+                lastShiftTapElapsedMs = 0L
+            }
             rebuildLayout()
             invalidate()
         }
+    }
+
+    fun enableAutoShiftAfterSentence() {
+        setShiftEnabled(true)
     }
 
     private fun rebuildLayout() {
@@ -230,15 +255,23 @@ class KsKeyboardView(
             canvas.drawText(k.spec.label, (k.left + k.right) * 0.5f, cy, textPaint)
         }
 
-        // iOS-style floating key preview bubble
+        // iOS-style floating key preview bubble (kept visible for top-row keys too)
         val ak = activeKey
         if (ak != null && ak.spec.action == KeyAction.CHAR && !slidingSpace) {
-            rectTmp.set(
-                (ak.left - popupPad).coerceAtLeast(4f),
-                (ak.top - popupTopOffset).coerceAtLeast(4f),
-                (ak.right + popupPad).coerceAtMost(wF - 4f),
-                ak.top - popupBottomOffset
-            )
+            val minPopupH = 38f * density
+            val pLeft = (ak.left - popupPad).coerceAtLeast(4f)
+            val pRight = (ak.right + popupPad).coerceAtMost(wF - 4f)
+            var pTop = ak.top - popupTopOffset
+            var pBottom = ak.top - popupBottomOffset
+            if (pTop < 2f * density) {
+                pTop = 2f * density
+                pBottom = (pTop + minPopupH).coerceAtMost(ak.bottom - 2f * density)
+            }
+            rectTmp.set(pLeft, pTop, pRight, pBottom)
+            popupPaint.color = shadowColor
+            rectTmp.offset(0f, shadowOffset)
+            canvas.drawRoundRect(rectTmp, popupRadius, popupRadius, popupPaint)
+            rectTmp.offset(0f, -shadowOffset)
             popupPaint.color = popupColor
             canvas.drawRoundRect(rectTmp, popupRadius, popupRadius, popupPaint)
             textPaint.color = defaultTextColor
@@ -256,11 +289,15 @@ class KsKeyboardView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = event.x
+                val idx = event.actionIndex
+                activePointerId = event.getPointerId(idx)
+                val x = event.getX(idx)
+                val y = event.getY(idx)
+                downX = x
                 spaceSlideAccum = 0f
                 slidingSpace = false
                 repeatHandler.removeCallbacks(backspaceRepeater)
-                activeKey = KeyboardLayoutEngine.hitTest(keyRects, event.x, event.y)
+                activeKey = KeyboardLayoutEngine.hitTest(keyRects, x, y)
                 if (activeKey != null && hapticsEnabled()) {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 }
@@ -270,14 +307,46 @@ class KsKeyboardView(
                 invalidate()
                 return true
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val newIdx = event.actionIndex
+                val newPointerId = event.getPointerId(newIdx)
+                if (!slidingSpace) {
+                    repeatHandler.removeCallbacks(backspaceRepeater)
+                    val prevKey = activeKey
+                    activeKey = null
+                    if (prevKey != null) {
+                        performClick()
+                        handleKeyAction(prevKey.spec)
+                    }
+                    activePointerId = newPointerId
+                    val x = event.getX(newIdx)
+                    val y = event.getY(newIdx)
+                    downX = x
+                    spaceSlideAccum = 0f
+                    slidingSpace = false
+                    activeKey = KeyboardLayoutEngine.hitTest(keyRects, x, y)
+                    if (activeKey != null && hapticsEnabled()) {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    if (activeKey?.spec?.action == KeyAction.BACKSPACE) {
+                        repeatHandler.postDelayed(backspaceRepeater, 340L)
+                    }
+                    invalidate()
+                }
+                return true
+            }
             MotionEvent.ACTION_MOVE -> {
+                val idx = event.findPointerIndex(activePointerId)
+                if (idx < 0) return true
+                val x = event.getX(idx)
+                val y = event.getY(idx)
                 val ak = activeKey
                 if (ak != null && ak.spec.action == KeyAction.SPACE) {
-                    val dx = event.x - downX
+                    val dx = x - downX
                     if (abs(dx) > spaceSlideThresholdPx) slidingSpace = true
                     if (slidingSpace) {
                         spaceSlideAccum += dx
-                        downX = event.x
+                        downX = x
                         val steps = (spaceSlideAccum / spaceSlideStepPx).toInt()
                         if (steps != 0) {
                             spaceSlideAccum -= steps * spaceSlideStepPx
@@ -285,7 +354,7 @@ class KsKeyboardView(
                         }
                     }
                 } else {
-                    val hovered = KeyboardLayoutEngine.hitTest(keyRects, event.x, event.y)
+                    val hovered = KeyboardLayoutEngine.hitTest(keyRects, x, y)
                     if (hovered !== activeKey) {
                         repeatHandler.removeCallbacks(backspaceRepeater)
                         activeKey = hovered
@@ -297,15 +366,38 @@ class KsKeyboardView(
                 }
                 return true
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val upIdx = event.actionIndex
+                val upPointerId = event.getPointerId(upIdx)
+                if (upPointerId == activePointerId) {
+                    repeatHandler.removeCallbacks(backspaceRepeater)
+                    val ak = activeKey
+                    activeKey = null
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    if (ak != null && !slidingSpace) {
+                        performClick()
+                        handleKeyAction(ak.spec)
+                    }
+                    slidingSpace = false
+                    spaceSlideAccum = 0f
+                    invalidate()
+                }
+                return true
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val upIdx = event.actionIndex
+                val upPointerId = event.getPointerId(upIdx)
                 repeatHandler.removeCallbacks(backspaceRepeater)
                 val ak = activeKey
+                val matchesActive = upPointerId == activePointerId
                 activeKey = null
-                if (event.actionMasked == MotionEvent.ACTION_UP && ak != null && !slidingSpace) {
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                if (event.actionMasked == MotionEvent.ACTION_UP && matchesActive && ak != null && !slidingSpace) {
                     performClick()
                     handleKeyAction(ak.spec)
                 }
                 slidingSpace = false
+                spaceSlideAccum = 0f
                 invalidate()
                 return true
             }
@@ -316,11 +408,23 @@ class KsKeyboardView(
     private fun handleKeyAction(spec: KeySpec) {
         when (spec.action) {
             KeyAction.SHIFT -> {
-                if (shiftOn) {
-                    capsLock = !capsLock
-                    shiftOn = capsLock
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (capsLock) {
+                    capsLock = false
+                    shiftOn = false
+                    lastShiftTapElapsedMs = 0L
+                } else if (shiftOn) {
+                    if (now - lastShiftTapElapsedMs <= 380L) {
+                        capsLock = true
+                        shiftOn = true
+                        lastShiftTapElapsedMs = 0L
+                    } else {
+                        shiftOn = false
+                        lastShiftTapElapsedMs = 0L
+                    }
                 } else {
                     shiftOn = true
+                    lastShiftTapElapsedMs = now
                 }
                 rebuildLayout()
             }
@@ -329,11 +433,12 @@ class KsKeyboardView(
             KeyAction.LAYER_ALPHA -> setLayer(KeyboardLayer.ALPHA)
             KeyAction.LAYER_EMOJI -> setLayer(if (layer == KeyboardLayer.EMOJI) KeyboardLayer.ALPHA else KeyboardLayer.EMOJI)
             else -> {
-                onKeyTrigger(spec)
+                lastShiftTapElapsedMs = 0L
                 if (spec.action == KeyAction.CHAR && shiftOn && !capsLock && layer == KeyboardLayer.ALPHA) {
                     shiftOn = false
                     rebuildLayout()
                 }
+                onKeyTrigger(spec)
             }
         }
     }

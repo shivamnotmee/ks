@@ -3,11 +3,17 @@ package com.shivamnotmee.ks.core
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
+import android.view.WindowManager
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlin.math.max
 
 enum class KsThemeMode(val displayName: String, val subtitle: String) {
     BLACK("Black", "OLED Midnight"),
@@ -172,13 +178,13 @@ object KsTheme {
 
     fun wallpaperSignature(context: Context): String {
         val p = prefs(context)
-        val mode = p.getString(KEY_THEME_MODE, KsThemeMode.BLACK.name)
-        val preset = p.getString(KEY_WALLPAPER_PRESET, defaultPresetNameFor(getThemeMode(context)))
+        val mode = KsThemeMode.fromName(p.getString(KEY_THEME_MODE, KsThemeMode.BLACK.name))
+        val preset = p.getString(KEY_WALLPAPER_PRESET, defaultPresetNameFor(mode))
         val custom = p.getBoolean(KEY_USE_CUSTOM_PHOTO, false)
         val blur = p.getBoolean(KEY_BLUR_ENABLED, false)
         val ver = p.getLong(KEY_WALLPAPER_VERSION, 0L)
         val enabled = p.getBoolean(KEY_LAUNCHER_WALLPAPER_ENABLED, true)
-        return "$mode|$preset|$custom|$blur|$ver|$enabled"
+        return "${mode.name}|$preset|$custom|$blur|$ver|$enabled"
     }
 
     @JvmOverloads
@@ -252,13 +258,37 @@ object KsTheme {
         }
     }
 
+    fun styleSwitch(sw: SwitchCompat, palette: ThemePalette) {
+        sw.setTextColor(palette.textPrimary)
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked)
+        )
+        val thumbChecked = Color.WHITE
+        val thumbUnchecked = if (palette.isLight) 0xFFF2F2F7.toInt() else 0xFFE5E5EA.toInt()
+        sw.thumbTintList = ColorStateList(states, intArrayOf(thumbChecked, thumbUnchecked))
+
+        val trackChecked = palette.accentColor
+        val trackUnchecked = if (palette.isLight) 0x4D3C3C43 else 0x4DFFFFFF
+        sw.trackTintList = ColorStateList(states, intArrayOf(trackChecked, trackUnchecked))
+    }
+
     @JvmOverloads
     fun applyWindowChrome(
         activity: Activity,
         palette: ThemePalette,
-        solidBackground: Boolean = false
+        solidBackground: Boolean = false,
+        edgeToEdge: Boolean = !solidBackground
     ) {
         val window = activity.window
+        WindowCompat.setDecorFitsSystemWindows(window, !edgeToEdge)
+        if (edgeToEdge && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = lp
+            }
+        }
         if (solidBackground) {
             window.statusBarColor = palette.backgroundColor
             window.navigationBarColor = palette.backgroundColor
@@ -268,8 +298,53 @@ object KsTheme {
         }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.isAppearanceLightStatusBars = palette.isLight
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            controller.isAppearanceLightNavigationBars = palette.isLight
+        controller.isAppearanceLightNavigationBars = palette.isLight
+    }
+
+    @JvmOverloads
+    fun applySafeSystemBarPadding(
+        view: View,
+        extraTopDp: Float = 4f,
+        extraBottomDp: Float = 10f,
+        extraHorizontalDp: Float = -1f
+    ) {
+        val d = view.resources.displayMetrics.density
+        val extraTop = (extraTopDp * d).toInt()
+        val extraBottom = (extraBottomDp * d).toInt()
+        val baseLeft = if (extraHorizontalDp >= 0f) (extraHorizontalDp * d).toInt() else view.paddingLeft
+        val baseRight = if (extraHorizontalDp >= 0f) (extraHorizontalDp * d).toInt() else view.paddingRight
+
+        ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val topInsets = insets.getInsets(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val navInsets = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val cutoutInsets = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+
+            var statusTop = topInsets.top
+            if (statusTop == 0) {
+                statusTop = insets.getInsetsIgnoringVisibility(
+                    WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+                ).top
+            }
+
+            val padLeft = baseLeft + max(cutoutInsets.left, navInsets.left)
+            val padRight = baseRight + max(cutoutInsets.right, navInsets.right)
+            val padTop = statusTop + extraTop
+            val padBottom = max(navInsets.bottom, cutoutInsets.bottom) + extraBottom
+            v.setPadding(padLeft, padTop, padRight, padBottom)
+            insets
+        }
+        if (view.isAttachedToWindow) {
+            ViewCompat.requestApplyInsets(view)
+        } else {
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    ViewCompat.requestApplyInsets(v)
+                }
+                override fun onViewDetachedFromWindow(v: View) {}
+            })
         }
     }
 }

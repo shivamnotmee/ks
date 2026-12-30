@@ -251,6 +251,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <!-- Black Theme Pill -->
@@ -286,7 +287,7 @@
                         android:layout_height="wrap_content"
                         android:text="OLED"
                         android:textColor="@color/text_secondary"
-                        android:textSize="10sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <!-- White Theme Pill -->
@@ -322,7 +323,7 @@
                         android:layout_height="wrap_content"
                         android:text="iOS Light"
                         android:textColor="@color/text_secondary"
-                        android:textSize="10sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <!-- Creamy Theme Pill -->
@@ -358,7 +359,7 @@
                         android:layout_height="wrap_content"
                         android:text="Warm Latte"
                         android:textColor="@color/text_secondary"
-                        android:textSize="10sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -437,7 +438,7 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/swSoftBlur"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

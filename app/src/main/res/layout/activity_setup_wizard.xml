@@ -76,9 +76,12 @@
             <Button
                 android:id="@+id/btnStepHome"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/glass_pill_bg"
+                android:minHeight="46dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
                 android:text="1. Set KS as Default Home Launcher"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
@@ -86,9 +89,12 @@
             <Button
                 android:id="@+id/btnStepOverlay"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/glass_pill_bg"
+                android:minHeight="46dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
                 android:text="2. Allow Top Control Center Overlay"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
@@ -96,9 +102,12 @@
             <Button
                 android:id="@+id/btnStepAccessibility"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/glass_pill_bg"
+                android:minHeight="46dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
                 android:text="3. Enable iOS Gestures Accessibility"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
@@ -106,9 +115,12 @@
             <Button
                 android:id="@+id/btnStepWriteSettings"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/glass_pill_bg"
+                android:minHeight="46dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
                 android:text="4. Allow Control Center Brightness"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
@@ -116,9 +128,12 @@
             <Button
                 android:id="@+id/btnStepUsageAccess"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/glass_pill_bg"
+                android:minHeight="46dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
                 android:text="5. Allow App Cache Size Reader"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
@@ -147,15 +162,19 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/btnEnableKeyboard"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:background="@drawable/glass_pill_bg"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="8dp"
                     android:text="Enable Keyboard"
                     android:textAllCaps="false"
                     android:textColor="@color/ios_blue" />
@@ -163,16 +182,19 @@
                 <Button
                     android:id="@+id/btnSwitchKeyboard"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:background="@drawable/glass_pill_bg"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="8dp"
                     android:text="Select KS Keyboard"
                     android:textAllCaps="false"
                     android:textColor="@color/ios_green" />
             </LinearLayout>
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/swKbDark"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -180,7 +202,7 @@
                 android:text="Dark Glass Keyboard Theme"
                 android:textColor="@color/text_primary" />
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/swKbHaptics"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -208,7 +230,7 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/swTopControlCenter"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -216,7 +238,7 @@
                 android:text="Top-Right Control Center Swipe"
                 android:textColor="@color/text_primary" />
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/swBottomPill"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -224,7 +246,7 @@
                 android:text="Bottom iOS Home Indicator Pill"
                 android:textColor="@color/text_primary" />
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/swEdgeBack"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

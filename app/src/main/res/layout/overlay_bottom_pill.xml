@@ -5,6 +5,7 @@
     android:gravity="center">
 
     <View
+        android:id="@+id/bottomHomePillBar"
         android:layout_width="124dp"
         android:layout_height="4dp"
         android:layout_gravity="bottom|center_horizontal"

@@ -20,6 +20,9 @@ object GestureMath {
         minDistancePx: Float,
         holdThresholdMs: Long = 260L
     ): SwipeGesture {
+        if (!dx.isFinite() || !dy.isFinite() || !minDistancePx.isFinite() || minDistancePx <= 0f) {
+            return SwipeGesture.NONE
+        }
         val absX = abs(dx)
         val absY = abs(dy)
         if (absX < minDistancePx && absY < minDistancePx) {

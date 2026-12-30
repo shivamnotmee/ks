@@ -13,11 +13,10 @@
         android:scaleType="centerCrop" />
 
     <LinearLayout
+        android:id="@+id/launcherContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:paddingTop="8dp"
-        android:paddingBottom="18dp">
+        android:orientation="vertical">
 
         <!-- Waterdrop Notch Dynamic Pill + Setup Shortcut -->
         <FrameLayout
@@ -43,9 +42,9 @@
                 android:layout_gravity="center"
                 android:background="@drawable/glass_pill_bg"
                 android:gravity="center"
-                android:minWidth="136dp"
+                android:minWidth="128dp"
                 android:orientation="horizontal"
-                android:paddingHorizontal="14dp">
+                android:paddingHorizontal="12dp">
 
                 <View
                     android:id="@+id/dynamicPillDot"
@@ -58,6 +57,9 @@
                     android:id="@+id/tvDynamicPillStatus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="148dp"
                     android:text="KS · Fast"
                     android:textColor="@color/text_primary"
                     android:textSize="11sp"
@@ -84,25 +86,28 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
+            android:baselineAligned="false"
             android:orientation="horizontal">
 
             <!-- Clock & Date Glass Widget -->
             <LinearLayout
                 android:id="@+id/widgetClockCard"
                 android:layout_width="0dp"
-                android:layout_height="96dp"
+                android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/glass_card_bg"
                 android:gravity="center_vertical"
+                android:minHeight="88dp"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="12dp">
 
                 <TextView
                     android:id="@+id/tvWidgetDate"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:maxLines="1"
                     android:text="TUE · DEC 29"
                     android:textColor="@color/ios_red"
                     android:textSize="11sp"
@@ -112,16 +117,18 @@
                     android:id="@+id/tvWidgetClock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="1dp"
+                    android:maxLines="1"
                     android:text="02:25"
                     android:textColor="@color/text_primary"
-                    android:textSize="28sp"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvWidgetBattery"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:maxLines="1"
                     android:text="Battery · 100%"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
@@ -131,17 +138,20 @@
             <LinearLayout
                 android:id="@+id/widgetCleanerCard"
                 android:layout_width="0dp"
-                android:layout_height="96dp"
+                android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/glass_card_bg"
                 android:gravity="center_vertical"
+                android:minHeight="88dp"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="12dp">
 
                 <TextView
+                    android:id="@+id/tvWidgetCleanerTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:maxLines="1"
                     android:text="KS SPEED"
                     android:textColor="@color/ios_green"
                     android:textSize="11sp"
@@ -152,6 +162,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="RAM Free"
                     android:textColor="@color/text_primary"
                     android:textSize="15sp"
@@ -162,6 +174,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="Tap to Clean"
                     android:textColor="@color/ios_blue"
                     android:textSize="11sp"
@@ -174,7 +188,7 @@
             android:id="@+id/homePager"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:layout_weight="1" />
 
         <!-- Page Indicator + Spotlight Search Pill -->
@@ -183,7 +197,7 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingVertical="4dp">
+            android:paddingVertical="3dp">
 
             <TextView
                 android:id="@+id/tvPageIndicator"
@@ -191,15 +205,17 @@
                 android:layout_height="wrap_content"
                 android:text="● ○"
                 android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/btnSpotlightPill"
-                android:layout_width="116dp"
+                android:layout_width="wrap_content"
                 android:layout_height="30dp"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:background="@drawable/glass_search_bg"
                 android:gravity="center"
+                android:minWidth="112dp"
+                android:paddingHorizontal="18dp"
                 android:text="Search"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
@@ -209,13 +225,16 @@
         <LinearLayout
             android:id="@+id/iosDock"
             android:layout_width="match_parent"
-            android:layout_height="82dp"
+            android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:background="@drawable/glass_dock_bg"
+            android:baselineAligned="false"
             android:gravity="center"
+            android:minHeight="78dp"
             android:orientation="horizontal"
-            android:paddingHorizontal="12dp">
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp">
 
             <include
                 android:id="@+id/dockSlot1"
@@ -253,6 +272,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#E6101016"
+        android:clickable="true"
+        android:focusable="true"
         android:orientation="vertical"
         android:padding="18dp"
         android:visibility="gone">
@@ -260,7 +281,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -272,6 +293,7 @@
                 android:background="@drawable/glass_search_bg"
                 android:hint="@string/search_apps_hint"
                 android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
                 android:inputType="text"
                 android:paddingHorizontal="16dp"
                 android:singleLine="true"
@@ -294,8 +316,10 @@
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvSpotlightResults"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_marginTop="14dp" />
+            android:layout_height="0dp"
+            android:layout_marginTop="14dp"
+            android:layout_weight="1"
+            android:clipToPadding="false" />
     </LinearLayout>
 
 </FrameLayout>
