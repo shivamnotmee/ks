@@ -253,6 +253,51 @@
                 android:layout_marginTop="8dp"
                 android:text="Left &amp; Right Edge Back Swipe"
                 android:textColor="@color/text_primary" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swNotchPill"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="System-Wide Dynamic Notch Pill"
+                android:textColor="@color/text_primary" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swLockOnWake"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Show iOS Lock Screen on Wake"
+                android:textColor="@color/text_primary" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnSetLockPin"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/glass_pill_bg"
+                    android:text="Set Lock PIN"
+                    android:textAllCaps="false"
+                    android:textColor="@color/ios_blue" />
+
+                <Button
+                    android:id="@+id/btnOpenVoiceSetup"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/glass_pill_bg"
+                    android:text="🎙 KS Voice"
+                    android:textAllCaps="false"
+                    android:textColor="@color/ios_green" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Vivo 1820 Bottom Slider & Background Tip -->

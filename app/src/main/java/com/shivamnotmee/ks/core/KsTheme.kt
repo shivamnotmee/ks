@@ -28,6 +28,20 @@ enum class KsThemeMode(val displayName: String, val subtitle: String) {
     }
 }
 
+enum class KsIconStyle(val displayName: String) {
+    CLASSIC("Classic"),
+    DARK("Dark"),
+    CLEAR("Clear Glass"),
+    TINTED("Tinted");
+
+    companion object {
+        fun fromName(name: String?): KsIconStyle {
+            if (name.isNullOrBlank()) return CLASSIC
+            return entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: CLASSIC
+        }
+    }
+}
+
 /**
  * Pure-Kotlin color & glass surface tokens for instantaneous runtime theming.
  */
@@ -61,6 +75,12 @@ object KsTheme {
     private const val KEY_BLUR_ENABLED = "wallpaper_blur_enabled"
     private const val KEY_WALLPAPER_VERSION = "wallpaper_version"
     private const val KEY_LAUNCHER_WALLPAPER_ENABLED = "launcher_wallpaper_enabled"
+    private const val KEY_ICON_STYLE = "icon_style"
+    private const val KEY_IOS_ICON_PACK = "ios_icon_pack_enabled"
+    private const val KEY_LARGE_ICONS = "large_icons_enabled"
+    private const val KEY_GLASS_OPACITY = "liquid_glass_opacity"
+    private const val KEY_LOCK_ON_WAKE = "lock_screen_on_wake"
+    private const val KEY_LOCK_PIN = "lock_screen_pin"
 
     private val BLACK_PALETTE = ThemePalette(
         mode = KsThemeMode.BLACK,
@@ -129,7 +149,62 @@ object KsTheme {
         prefs(context).edit().putString(KEY_THEME_MODE, mode.name).apply()
     }
 
-    fun getPalette(context: Context): ThemePalette = paletteFor(getThemeMode(context))
+    fun getPalette(context: Context): ThemePalette {
+        val base = paletteFor(getThemeMode(context))
+        val opacity = getGlassOpacity(context)
+        return base.copy(
+            glassCardColor = applyAlphaRatio(base.glassCardColor, opacity),
+            dockColor = applyAlphaRatio(base.dockColor, (opacity - 0.06f).coerceIn(0.22f, 0.96f)),
+            pillColor = applyAlphaRatio(base.pillColor, (opacity + 0.12f).coerceIn(0.32f, 0.96f))
+        )
+    }
+
+    fun applyAlphaRatio(color: Int, ratio: Float): Int {
+        val alpha = (ratio.coerceIn(0.20f, 0.98f) * 255f).toInt()
+        return (color and 0x00FFFFFF) or (alpha shl 24)
+    }
+
+    fun getIconStyle(context: Context): KsIconStyle =
+        KsIconStyle.fromName(prefs(context).getString(KEY_ICON_STYLE, KsIconStyle.CLASSIC.name))
+
+    fun setIconStyle(context: Context, style: KsIconStyle) {
+        prefs(context).edit().putString(KEY_ICON_STYLE, style.name).apply()
+    }
+
+    fun isIosIconPackEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_IOS_ICON_PACK, true)
+
+    fun setIosIconPackEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_IOS_ICON_PACK, enabled).apply()
+    }
+
+    fun isLargeIconsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_LARGE_ICONS, false)
+
+    fun setLargeIconsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LARGE_ICONS, enabled).apply()
+    }
+
+    fun getGlassOpacity(context: Context): Float =
+        prefs(context).getFloat(KEY_GLASS_OPACITY, 0.78f).coerceIn(0.25f, 0.96f)
+
+    fun setGlassOpacity(context: Context, opacity: Float) {
+        prefs(context).edit().putFloat(KEY_GLASS_OPACITY, opacity.coerceIn(0.25f, 0.96f)).apply()
+    }
+
+    fun isLockScreenOnWakeEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_LOCK_ON_WAKE, false)
+
+    fun setLockScreenOnWakeEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LOCK_ON_WAKE, enabled).apply()
+    }
+
+    fun getLockPin(context: Context): String =
+        prefs(context).getString(KEY_LOCK_PIN, "").orEmpty()
+
+    fun setLockPin(context: Context, pin: String) {
+        prefs(context).edit().putString(KEY_LOCK_PIN, pin.filter { it.isDigit() }.take(6)).apply()
+    }
 
     fun defaultPresetNameFor(mode: KsThemeMode): String = when (mode) {
         KsThemeMode.BLACK -> "BLACK_AURORA"

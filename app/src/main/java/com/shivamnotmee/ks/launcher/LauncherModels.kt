@@ -19,10 +19,15 @@ import androidx.appcompat.content.res.AppCompatResources
 import com.shivamnotmee.ks.cleaner.CleanerActivity
 import com.shivamnotmee.ks.core.FormatUtils
 import com.shivamnotmee.ks.core.KsApplication
+import com.shivamnotmee.ks.core.KsIconStyle
+import com.shivamnotmee.ks.core.KsTheme
+import com.shivamnotmee.ks.lockscreen.KsLockScreenActivity
 import com.shivamnotmee.ks.pdf.PdfStudioActivity
 import com.shivamnotmee.ks.setup.SetupWizardActivity
+import com.shivamnotmee.ks.theme.IosIconPack
 import com.shivamnotmee.ks.theme.ThemeWallpaperActivity
 import com.shivamnotmee.ks.ui.LiquidGlassHelper
+import com.shivamnotmee.ks.voice.VoiceAssistantActivity
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -48,7 +53,7 @@ object LauncherAppRepository {
             @Suppress("DEPRECATION")
             pm.queryIntentActivities(intent, 0)
         }
-        val list = ArrayList<LauncherAppEntry>(resolved.size + 5)
+        val list = ArrayList<LauncherAppEntry>(resolved.size + 6)
 
         // Built-in KS iOS Apps always pinned cleanly
         list.add(
@@ -69,6 +74,26 @@ object LauncherAppRepository {
                 category = "Productivity",
                 customTarget = PdfStudioActivity::class.java,
                 badgeColor = 0xFFFF453A.toInt()
+            )
+        )
+        list.add(
+            LauncherAppEntry(
+                label = "KS Voice",
+                packageName = context.packageName,
+                activityName = VoiceAssistantActivity::class.java.name,
+                category = "Utilities",
+                customTarget = VoiceAssistantActivity::class.java,
+                badgeColor = 0xFF5E5CE6.toInt()
+            )
+        )
+        list.add(
+            LauncherAppEntry(
+                label = "KS Lock",
+                packageName = context.packageName,
+                activityName = KsLockScreenActivity::class.java.name,
+                category = "Utilities",
+                customTarget = KsLockScreenActivity::class.java,
+                badgeColor = 0xFFFF9F0A.toInt()
             )
         )
         list.add(
@@ -111,25 +136,43 @@ object LauncherAppRepository {
 
     fun getSquircleIcon(context: Context, entry: LauncherAppEntry, sizePx: Int): Bitmap {
         val s = sizePx.coerceIn(16, 256)
+        val style = KsTheme.getIconStyle(context)
+        val packEnabled = KsTheme.isIosIconPackEnabled(context)
+        val palette = KsTheme.getPalette(context)
         val app = context.applicationContext as? KsApplication
-        val key = "${entry.packageName}/${entry.activityName ?: "main"}/$s"
+        val key = "${entry.packageName}/${entry.activityName ?: "main"}/$s/${style.name}/$packEnabled/${palette.mode.name}"
         app?.iconCache?.get(key)?.takeIf { !it.isRecycled }?.let { return it }
 
         val bmp = if (entry.customTarget != null) {
-            renderCustomKsIcon(entry, s)
-        } else {
-            val pm = context.packageManager
-            val d: Drawable = try {
-                if (entry.activityName != null) {
-                    pm.getActivityIcon(ComponentName(entry.packageName, entry.activityName))
-                } else {
-                    pm.getApplicationIcon(entry.packageName)
-                }
-            } catch (_: Exception) {
-                AppCompatResources.getDrawable(context, android.R.drawable.sym_def_app_icon)
-                    ?: ColorDrawable(0xFF2A2A32.toInt())
+            val base = renderCustomKsIcon(entry, s)
+            if (style == KsIconStyle.CLASSIC) base else {
+                val styled = IosIconPack.applyStyleToBitmap(context, base, style, palette)
+                if (styled !== base && !base.isRecycled) base.recycle()
+                styled
             }
-            LiquidGlassHelper.toSquircleBitmap(context, d, s)
+        } else {
+            val glyph = if (packEnabled) IosIconPack.matchGlyph(entry.packageName, entry.label) else null
+            if (glyph != null) {
+                IosIconPack.renderPackIcon(glyph, s, style, palette)
+            } else {
+                val pm = context.packageManager
+                val d: Drawable = try {
+                    if (entry.activityName != null) {
+                        pm.getActivityIcon(ComponentName(entry.packageName, entry.activityName))
+                    } else {
+                        pm.getApplicationIcon(entry.packageName)
+                    }
+                } catch (_: Exception) {
+                    AppCompatResources.getDrawable(context, android.R.drawable.sym_def_app_icon)
+                        ?: ColorDrawable(0xFF2A2A32.toInt())
+                }
+                val squircle = LiquidGlassHelper.toSquircleBitmap(context, d, s)
+                if (style == KsIconStyle.CLASSIC) squircle else {
+                    val styled = IosIconPack.applyStyleToBitmap(context, squircle, style, palette)
+                    if (styled !== squircle && !squircle.isRecycled) squircle.recycle()
+                    styled
+                }
+            }
         }
         app?.iconCache?.put(key, bmp)
         return bmp
@@ -172,7 +215,6 @@ object LauncherAppRepository {
 
         when (entry.customTarget) {
             CleanerActivity::class.java -> {
-                // Crisp vector lightning bolt (avoids OEM emoji rendering differences)
                 val bolt = Path().apply {
                     moveTo(sf * 0.55f, sf * 0.18f)
                     lineTo(sf * 0.28f, sf * 0.54f)
@@ -194,8 +236,28 @@ object LauncherAppRepository {
                 val y = sf / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
                 c.drawText("PDF", sf / 2f, y, textPaint)
             }
+            VoiceAssistantActivity::class.java -> {
+                val micPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFFFFF.toInt()
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeWidth = sf * 0.08f
+                }
+                c.drawRoundRect(RectF(sf * 0.40f, sf * 0.20f, sf * 0.60f, sf * 0.52f), sf * 0.10f, sf * 0.10f, fgPaint)
+                c.drawArc(RectF(sf * 0.30f, sf * 0.28f, sf * 0.70f, sf * 0.62f), 0f, 180f, false, micPaint)
+                c.drawLine(sf * 0.50f, sf * 0.62f, sf * 0.50f, sf * 0.76f, micPaint)
+                c.drawLine(sf * 0.38f, sf * 0.76f, sf * 0.62f, sf * 0.76f, micPaint)
+            }
+            KsLockScreenActivity::class.java -> {
+                val lockStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFFFFF.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = sf * 0.075f
+                }
+                c.drawArc(RectF(sf * 0.35f, sf * 0.20f, sf * 0.65f, sf * 0.48f), 180f, 180f, false, lockStroke)
+                c.drawRoundRect(RectF(sf * 0.28f, sf * 0.42f, sf * 0.72f, sf * 0.76f), sf * 0.08f, sf * 0.08f, fgPaint)
+            }
             else -> {
-                // Crisp vector gear icon for KS Setup
                 val cx = sf * 0.5f
                 val cy = sf * 0.5f
                 val gearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

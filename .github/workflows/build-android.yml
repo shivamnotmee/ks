@@ -35,8 +35,8 @@ jobs:
       - name: Prepare 1-click APK filename
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/KS-v1.2.0.apk
-          cp app/build/outputs/apk/debug/app-debug.apk dist/KS-v1.2.0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/KS-v2.0.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/KS-v2.0.0-debug.apk
 
       - name: Upload KS APK artifacts
         uses: actions/upload-artifact@v4
@@ -49,8 +49,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/KS-v1.2.0.apk
-            dist/KS-v1.2.0-debug.apk
+            dist/KS-v2.0.0.apk
+            dist/KS-v2.0.0-debug.apk
             scripts/vivo1820_optimize.bat
             scripts/OneClick_Install_KS.bat
           generate_release_notes: true

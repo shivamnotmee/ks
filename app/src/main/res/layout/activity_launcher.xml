@@ -18,11 +18,11 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Waterdrop Notch Dynamic Pill + Setup Shortcut -->
+        <!-- Waterdrop Notch Dynamic Island + Setup / Edit Controls -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="44dp"
-            android:paddingHorizontal="16dp">
+            android:paddingHorizontal="14dp">
 
             <TextView
                 android:id="@+id/tvNotchLeftTime"
@@ -42,7 +42,7 @@
                 android:layout_gravity="center"
                 android:background="@drawable/glass_pill_bg"
                 android:gravity="center"
-                android:minWidth="128dp"
+                android:minWidth="136dp"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp">
 
@@ -60,7 +60,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:maxWidth="148dp"
-                    android:text="KS · Fast"
+                    android:text="KS · Island"
                     android:textColor="@color/text_primary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -79,6 +79,141 @@
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </FrameLayout>
+
+        <!-- Expandable Interactive Dynamic Island Card -->
+        <LinearLayout
+            android:id="@+id/dynamicIslandCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/glass_card_bg"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvIslandHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="KS Dynamic Island"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/islandBtnVoice"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/glass_pill_bg"
+                    android:gravity="center"
+                    android:text="🎙 Voice"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/islandBtnClean"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/glass_pill_bg"
+                    android:gravity="center"
+                    android:text="⚡ Clean"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/islandBtnTorch"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/glass_pill_bg"
+                    android:gravity="center"
+                    android:text="🔦 Torch"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/islandBtnLock"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/glass_pill_bg"
+                    android:gravity="center"
+                    android:text="🔒 Lock"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Home Screen Edit Mode Top Bar -->
+        <LinearLayout
+            android:id="@+id/homeEditBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btnEditPages"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Pages"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnEditCustomize"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Customize"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/btnEditDone"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/glass_pill_bg"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="Done"
+                android:textColor="@color/ios_blue"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <!-- iOS Widgets Row -->
         <LinearLayout
@@ -99,7 +234,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/glass_card_bg"
                 android:gravity="center_vertical"
-                android:minHeight="88dp"
+                android:minHeight="84dp"
                 android:orientation="vertical"
                 android:padding="12dp">
 
@@ -143,7 +278,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/glass_card_bg"
                 android:gravity="center_vertical"
-                android:minHeight="88dp"
+                android:minHeight="84dp"
                 android:orientation="vertical"
                 android:padding="12dp">
 
@@ -188,10 +323,68 @@
             android:id="@+id/homePager"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:layout_weight="1" />
 
-        <!-- Page Indicator + Spotlight Search Pill -->
+        <!-- Edit Move Controls Bar (visible when an app is selected in Edit Mode) -->
+        <LinearLayout
+            android:id="@+id/editMoveBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/glass_card_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="6dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btnMoveLeft"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="◀ Left"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnMoveRight"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Right ▶"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnMovePage"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="To Page"
+                android:textColor="@color/ios_blue"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnMoveDock"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Pin Dock"
+                android:textColor="@color/ios_green"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Page Indicator + Spotlight Search & Mic Pill -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -207,18 +400,35 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/btnSpotlightPill"
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:background="@drawable/glass_search_bg"
                 android:gravity="center"
-                android:minWidth="112dp"
-                android:paddingHorizontal="18dp"
-                android:text="Search"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnSpotlightPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:background="@drawable/glass_search_bg"
+                    android:gravity="center"
+                    android:minWidth="104dp"
+                    android:paddingHorizontal="16dp"
+                    android:text="Search"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btnVoicePillHome"
+                    android:layout_width="34dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/glass_search_bg"
+                    android:gravity="center"
+                    android:text="🎙"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- iOS Frosted Glass Dock -->
@@ -231,7 +441,7 @@
             android:background="@drawable/glass_dock_bg"
             android:baselineAligned="false"
             android:gravity="center"
-            android:minHeight="78dp"
+            android:minHeight="76dp"
             android:orientation="horizontal"
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp">
@@ -318,8 +528,6 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="14dp"
-            android:layout_weight="1"
-            android:clipToPadding="false" />
+            android:layout_weight="1" />
     </LinearLayout>
-
 </FrameLayout>

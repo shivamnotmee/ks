@@ -12,12 +12,14 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.shivamnotmee.ks.controlcenter.KsEdgeOverlayService
 import com.shivamnotmee.ks.core.KsApplication
+import com.shivamnotmee.ks.core.KsIconStyle
 import com.shivamnotmee.ks.core.KsTheme
 import com.shivamnotmee.ks.core.KsThemeMode
 import com.shivamnotmee.ks.core.ThemePalette
@@ -35,6 +37,10 @@ class ThemeWallpaperActivity : AppCompatActivity() {
     private var selectedPreset: WallpaperPreset = WallpaperPreset.BLACK_AURORA
     private var useCustomPhoto: Boolean = false
     private var blurEnabled: Boolean = false
+    private var selectedIconStyle: KsIconStyle = KsIconStyle.CLASSIC
+    private var iosIconPackEnabled: Boolean = true
+    private var largeIconsEnabled: Boolean = false
+    private var glassOpacity: Float = 0.78f
     private var isApplyingWallpaper: Boolean = false
 
     private var currentPreviewBitmap: Bitmap? = null
@@ -61,6 +67,10 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         selectedPreset = WallpaperPreset.fromName(KsTheme.getWallpaperPresetName(this))
         useCustomPhoto = KsTheme.isCustomWallpaperEnabled(this) && WallpaperEngine.hasCustomWallpaper(this)
         blurEnabled = KsTheme.isWallpaperBlurEnabled(this)
+        selectedIconStyle = KsTheme.getIconStyle(this)
+        iosIconPackEnabled = KsTheme.isIosIconPackEnabled(this)
+        largeIconsEnabled = KsTheme.isLargeIconsEnabled(this)
+        glassOpacity = KsTheme.getGlassOpacity(this)
 
         setupRoundedPreviewFrame()
         setupMiniPreviewIcons()
@@ -172,12 +182,39 @@ class ThemeWallpaperActivity : AppCompatActivity() {
             refreshLivePreview()
         }
 
+        binding.chipIconClassic.setOnClickListener { onIconStyleClicked(KsIconStyle.CLASSIC) }
+        binding.chipIconDark.setOnClickListener { onIconStyleClicked(KsIconStyle.DARK) }
+        binding.chipIconClear.setOnClickListener { onIconStyleClicked(KsIconStyle.CLEAR) }
+        binding.chipIconTinted.setOnClickListener { onIconStyleClicked(KsIconStyle.TINTED) }
+
+        binding.swIosIconPack.isChecked = iosIconPackEnabled
+        binding.swIosIconPack.setOnCheckedChangeListener { _, checked ->
+            iosIconPackEnabled = checked
+        }
+
+        binding.swLargeIcons.isChecked = largeIconsEnabled
+        binding.swLargeIcons.setOnCheckedChangeListener { _, checked ->
+            largeIconsEnabled = checked
+            binding.tvPreviewAppLabel.visibility = if (checked) View.GONE else View.VISIBLE
+        }
+        binding.tvPreviewAppLabel.visibility = if (largeIconsEnabled) View.GONE else View.VISIBLE
+
+        binding.seekGlassOpacity.progress = ((glassOpacity - 0.25f) * 100f).toInt().coerceIn(0, 70)
+        binding.seekGlassOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                glassOpacity = (0.25f + progress / 100f).coerceIn(0.25f, 0.96f)
+                if (fromUser) applyThemeStudioChrome()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
         binding.btnApplyLauncher.setOnClickListener {
             if (isApplyingWallpaper) return@setOnClickListener
             persistSelection()
             Toast.makeText(
                 this,
-                "Applied ${selectedMode.displayName} theme to KS Launcher",
+                "Applied ${selectedMode.displayName} theme & ${selectedIconStyle.displayName} icons",
                 Toast.LENGTH_SHORT
             ).show()
             finish()
@@ -186,6 +223,11 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         binding.btnSetPhoneWallpaper.setOnClickListener {
             applyPhoneSystemWallpaper()
         }
+    }
+
+    private fun onIconStyleClicked(style: KsIconStyle) {
+        selectedIconStyle = style
+        refreshSelectionStates()
     }
 
     private fun onThemePillClicked(mode: KsThemeMode, view: View) {
@@ -391,11 +433,16 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         KsTheme.styleGlassCard(binding.previewPhoneFrame, palette, radiusDp = 22f)
         KsTheme.styleGlassCard(binding.cardThemeSelector, palette)
         KsTheme.styleGlassCard(binding.cardWallpaperGallery, palette)
+        KsTheme.styleGlassCard(binding.cardIconCustomization, palette)
 
         // Mini preview chrome
-        KsTheme.stylePill(binding.previewNotchPill, palette)
+        val previewPalette = palette.copy(
+            glassCardColor = KsTheme.applyAlphaRatio(palette.glassCardColor, glassOpacity),
+            dockColor = KsTheme.applyAlphaRatio(palette.dockColor, (glassOpacity - 0.06f).coerceIn(0.22f, 0.96f))
+        )
+        KsTheme.stylePill(binding.previewNotchPill, previewPalette)
         binding.tvPreviewPillText.setTextColor(palette.textPrimary)
-        KsTheme.styleGlassCard(binding.previewWidgetCard, palette, radiusDp = 12f)
+        KsTheme.styleGlassCard(binding.previewWidgetCard, previewPalette, radiusDp = 12f)
         binding.tvPreviewWidgetTime.setTextColor(palette.textPrimary)
         binding.tvPreviewWidgetSub.setTextColor(palette.textSecondary)
         binding.tvPreviewAppLabel.setTextColor(palette.textPrimary)
@@ -404,7 +451,7 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         } else {
             binding.tvPreviewAppLabel.setShadowLayer(2f, 0f, 1f, 0x80000000.toInt())
         }
-        KsTheme.styleDock(binding.previewDock, palette, radiusDp = 14f)
+        KsTheme.styleDock(binding.previewDock, previewPalette, radiusDp = 14f)
 
         binding.tvPreviewCaption.setTextColor(palette.textSecondary)
         binding.tvPreviewCaption.text = "Live Preview · ${selectedMode.displayName} (${selectedMode.subtitle})"
@@ -412,6 +459,10 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         binding.tvAppearanceHeader.setTextColor(palette.textPrimary)
         binding.tvGalleryHeader.setTextColor(palette.textPrimary)
         binding.tvActiveWallpaperBadge.setTextColor(palette.accentColor)
+        binding.tvIconCustomHeader.setTextColor(palette.textPrimary)
+        binding.tvGlassOpacityLabel.setTextColor(palette.textSecondary)
+        KsTheme.styleSwitch(binding.swIosIconPack, palette)
+        KsTheme.styleSwitch(binding.swLargeIcons, palette)
 
         KsTheme.stylePill(binding.btnPickCustomPhoto, palette)
         binding.btnPickCustomPhoto.setTextColor(palette.accentColor)
@@ -444,6 +495,7 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         binding.tvSubWhite.setTextColor(palette.textSecondary)
         binding.tvLabelCreamy.setTextColor(palette.textPrimary)
         binding.tvSubCreamy.setTextColor(palette.textSecondary)
+        refreshSelectionStates()
     }
 
     private fun styleThemeSwatch(view: View, fillColor: Int, borderColor: Int) {
@@ -468,6 +520,20 @@ class ThemeWallpaperActivity : AppCompatActivity() {
             val stroke = if (isSelected) palette.accentColor else palette.strokeColor
             val strokeW = if (isSelected) 2f else 1f
             KsTheme.styleChip(view, fill, stroke, radiusDp = 18f, strokeWidthDp = strokeW)
+        }
+
+        val iconChips = mapOf(
+            KsIconStyle.CLASSIC to binding.chipIconClassic,
+            KsIconStyle.DARK to binding.chipIconDark,
+            KsIconStyle.CLEAR to binding.chipIconClear,
+            KsIconStyle.TINTED to binding.chipIconTinted
+        )
+        for ((style, chip) in iconChips) {
+            val active = style == selectedIconStyle
+            val fill = if (active) palette.accentColor else palette.pillColor
+            val stroke = if (active) palette.accentColor else palette.strokeColor
+            KsTheme.styleChip(chip, fill, stroke, radiusDp = 12f, strokeWidthDp = 1.2f)
+            chip.setTextColor(if (active) 0xFFFFFFFF.toInt() else palette.textPrimary)
         }
 
         val d = resources.displayMetrics.density
@@ -499,9 +565,16 @@ class ThemeWallpaperActivity : AppCompatActivity() {
         KsTheme.setWallpaperPresetName(this, selectedPreset.name)
         KsTheme.setCustomWallpaperEnabled(this, useCustomPhoto)
         KsTheme.setWallpaperBlurEnabled(this, blurEnabled)
+        KsTheme.setIconStyle(this, selectedIconStyle)
+        KsTheme.setIosIconPackEnabled(this, iosIconPackEnabled)
+        KsTheme.setLargeIconsEnabled(this, largeIconsEnabled)
+        KsTheme.setGlassOpacity(this, glassOpacity)
         KsTheme.setLauncherWallpaperEnabled(this, true)
         KsTheme.bumpWallpaperVersion(this)
-        (application as? KsApplication)?.purgeOwnDiskCacheAsync()
+        (application as? KsApplication)?.apply {
+            iconCache.evictAll()
+            purgeOwnDiskCacheAsync()
+        }
         if (Settings.canDrawOverlays(this)) {
             KsEdgeOverlayService.refreshOverlays(this)
         }

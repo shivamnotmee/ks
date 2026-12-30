@@ -96,8 +96,45 @@ class SetupWizardActivity : AppCompatActivity() {
             refreshOverlay()
         }
 
+        binding.swNotchPill.isChecked = prefs.notchPillEnabled
+        binding.swNotchPill.setOnCheckedChangeListener { _, checked ->
+            prefs.notchPillEnabled = checked
+            refreshOverlay()
+        }
+
+        binding.swLockOnWake.isChecked = KsTheme.isLockScreenOnWakeEnabled(this)
+        binding.swLockOnWake.setOnCheckedChangeListener { _, checked ->
+            KsTheme.setLockScreenOnWakeEnabled(this, checked)
+        }
+
+        binding.btnSetLockPin.setOnClickListener { promptSetLockPin() }
+        binding.btnOpenVoiceSetup.setOnClickListener {
+            startActivity(Intent(this, com.shivamnotmee.ks.voice.VoiceAssistantActivity::class.java))
+        }
+
         val palette = applyTheme()
         updateBadges(palette)
+    }
+
+    private fun promptSetLockPin() {
+        val input = android.widget.EditText(this).apply {
+            hint = "4–6 digit PIN (empty clears PIN)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("KS Lock Screen Passcode")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val pin = input.text.toString().filter { it.isDigit() }.take(6)
+                KsTheme.setLockPin(this, pin)
+                Toast.makeText(
+                    this,
+                    if (pin.isEmpty()) "Lock Screen PIN cleared (swipe to unlock)." else "Lock Screen PIN updated.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     override fun onResume() {
@@ -160,6 +197,12 @@ class SetupWizardActivity : AppCompatActivity() {
         KsTheme.styleSwitch(binding.swTopControlCenter, palette)
         KsTheme.styleSwitch(binding.swBottomPill, palette)
         KsTheme.styleSwitch(binding.swEdgeBack, palette)
+        KsTheme.styleSwitch(binding.swNotchPill, palette)
+        KsTheme.styleSwitch(binding.swLockOnWake, palette)
+        KsTheme.stylePill(binding.btnSetLockPin, palette)
+        binding.btnSetLockPin.setTextColor(palette.accentColor)
+        KsTheme.stylePill(binding.btnOpenVoiceSetup, palette)
+        binding.btnOpenVoiceSetup.setTextColor(palette.positiveColor)
 
         KsTheme.styleGlassCard(binding.cardTips, palette)
         binding.tvTipsTitle.setTextColor(if (palette.isLight) 0xFFB45309.toInt() else 0xFFFF9F0A.toInt())

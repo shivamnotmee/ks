@@ -6,8 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -51,9 +53,11 @@ import com.shivamnotmee.ks.gestures.KsGestureAccessibilityService
 import com.shivamnotmee.ks.gestures.SwipeGesture
 import com.shivamnotmee.ks.keyboard.KsInputMethodService
 import com.shivamnotmee.ks.launcher.LauncherActivity
+import com.shivamnotmee.ks.lockscreen.KsLockScreenActivity
 import com.shivamnotmee.ks.pdf.PdfStudioActivity
 import com.shivamnotmee.ks.setup.SetupWizardActivity
 import com.shivamnotmee.ks.ui.LiquidGlassHelper
+import com.shivamnotmee.ks.voice.VoiceAssistantActivity
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -63,6 +67,7 @@ import kotlin.math.min
  * 2) Top-left swipe down -> Notification Shade
  * 3) Bottom iOS Home Indicator Pill -> Home / Recents / Back
  * 4) Left & Right edge swipe -> Back
+ * 5) Optional System-Wide Dynamic Notch Pill & Screen-On iOS Lock Screen
  */
 class KsEdgeOverlayService : Service() {
 
@@ -126,6 +131,15 @@ class KsEdgeOverlayService : Service() {
     private var torchOn = false
     private var cameraIdWithFlash: String? = null
     private var torchCallback: CameraManager.TorchCallback? = null
+    private var screenReceiverRegistered = false
+
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_ON && KsTheme.isLockScreenOnWakeEnabled(this@KsEdgeOverlayService)) {
+                startActivitySafe(Intent(this@KsEdgeOverlayService, KsLockScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -139,6 +153,16 @@ class KsEdgeOverlayService : Service() {
         activeInstance = this
         resolveFlashCamera()
         rebuildEdgeTriggers()
+        try {
+            ContextCompat.registerReceiver(
+                this,
+                screenOnReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_ON),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            screenReceiverRegistered = true
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -175,6 +199,13 @@ class KsEdgeOverlayService : Service() {
         isServiceDestroyed = true
         if (activeInstance === this) {
             activeInstance = null
+        }
+        if (screenReceiverRegistered) {
+            try {
+                unregisterReceiver(screenOnReceiver)
+            } catch (_: Exception) {
+            }
+            screenReceiverRegistered = false
         }
         unregisterTorchCallback()
         removeAllEdgeViews()
@@ -371,6 +402,30 @@ class KsEdgeOverlayService : Service() {
                 }
             }
             addEdgeView(rightEdge, edgeWidth, edgeHeight, Gravity.END or Gravity.CENTER_VERTICAL)
+        }
+
+        if (prefs.notchPillEnabled && !isLandscape) {
+            val notchPill = TextView(this).apply {
+                text = "🎙 KS"
+                textSize = 10f
+                paint.isFakeBoldText = true
+                gravity = Gravity.CENTER
+                setTextColor(palette.textPrimary)
+                KsTheme.stylePill(this, palette)
+                setOnClickListener {
+                    startActivitySafe(Intent(this@KsEdgeOverlayService, VoiceAssistantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                setOnLongClickListener {
+                    showControlCenter()
+                    true
+                }
+            }
+            addEdgeView(
+                notchPill,
+                width = (86f * density).toInt(),
+                height = (20f * density).toInt(),
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            )
         }
     }
 
@@ -635,7 +690,7 @@ class KsEdgeOverlayService : Service() {
         val tileIds = intArrayOf(
             R.id.btnCloseCC, R.id.tileWifi, R.id.tileBluetooth, R.id.tileTorch,
             R.id.tileRotation, R.id.tileCleanNow, R.id.tilePdfStudio,
-            R.id.btnCcLock, R.id.btnCcSettings
+            R.id.btnCcLock, R.id.btnCcVoice, R.id.btnCcSettings
         )
         for (id in tileIds) {
             val v = root.findViewById<View>(id) ?: continue
@@ -646,7 +701,7 @@ class KsEdgeOverlayService : Service() {
                     R.id.tilePdfStudio -> v.setTextColor(
                         if (palette.isLight) 0xFFD70015.toInt() else 0xFFFF453A.toInt()
                     )
-                    R.id.btnCcSettings -> v.setTextColor(palette.accentColor)
+                    R.id.btnCcVoice, R.id.btnCcSettings -> v.setTextColor(palette.accentColor)
                     else -> v.setTextColor(palette.textPrimary)
                 }
             }
@@ -935,11 +990,13 @@ class KsEdgeOverlayService : Service() {
             dismissControlCenterImmediate()
             startActivitySafe(Intent(this, SetupWizardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+        bindTileWithSwipeUp(root.findViewById(R.id.btnCcVoice), panel, dismissThresholdPx, touchSlop) {
+            dismissControlCenterImmediate()
+            startActivitySafe(Intent(this, VoiceAssistantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
         bindTileWithSwipeUp(root.findViewById(R.id.btnCcLock), panel, dismissThresholdPx, touchSlop) {
             dismissControlCenterImmediate()
-            if (!KsGestureAccessibilityService.performLockOrPowerAction()) {
-                Toast.makeText(this, "Enable KS Accessibility to lock screen.", Toast.LENGTH_SHORT).show()
-            }
+            startActivitySafe(Intent(this, KsLockScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
         // Brightness slider
